@@ -13,6 +13,7 @@
 # Build output
 target/
 node_modules/
+.wrangler/
 
 # Editors and OS
 .idea/
