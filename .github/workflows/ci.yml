@@ -15,7 +15,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -28,6 +28,7 @@ jobs:
             objects.githubusercontent.com:443
             release-assets.githubusercontent.com:443
             api.adoptium.net:443
+            repo.maven.apache.org:443
             registry.npmjs.org:443
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,8 +40,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 25
+          cache: maven
 
-      # mvn -B verify (with cache: maven and repo.maven.apache.org egress) arrives in M1.2.
+      - name: Build and test (mvn -B verify, includes the Spotless check)
+        run: mvn -B verify
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

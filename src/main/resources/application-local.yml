@@ -1,0 +1,9 @@
+# Local development only (mvn spring-boot:run -Dspring-boot.run.profiles=local).
+# Turnstile PUBLIC test secret (always passes); never a real secret here.
+app:
+  cors:
+    extra-origins: http://localhost:3000
+    credentialed-origins: https://craftedbyk.com,http://localhost:3000
+  turnstile:
+    secret-key: 1x0000000000000000000000000000000AA
+    expected-hostname-regex: '.*'

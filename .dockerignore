@@ -1,0 +1,14 @@
+.git
+.github
+.gitattributes
+.gitignore
+.pre-commit-config.yaml
+gateway
+target
+*.md
+.idea
+.vscode
+*.iml
+Dockerfile
+.dockerignore
+.gcloudignore
