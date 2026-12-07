@@ -53,6 +53,7 @@ jobs:
             registry-1.docker.io:443
             auth.docker.io:443
             production.cloudflare.docker.com:443
+            raw.githubusercontent.com:443
             dl.google.com:443
             sts.googleapis.com:443
             iamcredentials.googleapis.com:443
