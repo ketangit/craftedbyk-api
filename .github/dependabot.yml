@@ -21,3 +21,14 @@ updates:
       maven:
         patterns:
           - "*"
+
+  - package-ecosystem: npm
+    directory: /gateway
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+    groups:
+      gateway-npm:
+        patterns:
+          - "*"

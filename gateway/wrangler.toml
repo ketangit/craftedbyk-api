@@ -1,0 +1,23 @@
+# Cloudflare Worker: craftedbyk.com/api/* -> craftedbyk-api on private Cloud Run (PLAN.md section 4).
+# Deployed only by .github/workflows/deploy-gateway.yml (environment production).
+name = "craftedbyk-api-gateway"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+# No nodejs_compat: Web Crypto and fetch only.
+
+workers_dev = false
+preview_urls = false
+routes = [
+  { pattern = "craftedbyk.com/api/*", zone_name = "craftedbyk.com" }
+]
+
+[observability]
+enabled = true
+
+# Non-secret configuration. The signing key, its kid, WIF_AUDIENCE, INVOKER_SA_EMAIL and
+# CLOUD_RUN_URL are Worker secrets (PLAN.md section 4.2), set with `wrangler secret put`.
+[vars]
+ALLOWED_ORIGIN_REGEX = '^https://([a-z0-9-]+\.)?craftedbyk\.com$'
+TOKEN_CACHE_SECONDS = "3000"
+JWT_ISSUER = "https://craftedbyk.com/gateway"
+JWT_SUBJECT = "craftedbyk-api-gateway"

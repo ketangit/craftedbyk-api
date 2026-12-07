@@ -1,0 +1,20 @@
+{
+  "name": "craftedbyk-api-gateway",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker in front of craftedbyk-api on private Cloud Run (PLAN.md section 4)",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "tsc --noEmit && vitest run"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261203.1",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2",
+    "wrangler": "4.171.0"
+  }
+}
