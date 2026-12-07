@@ -1,0 +1,22 @@
+# Secrets baseline (design-spec PLAN.md §2.10). Never commit secret values.
+.env*
+!.env.development
+!.env.example
+*.pem
+*.key
+*-key.json
+*.p12
+*.tfvars
+*.tfstate*
+.terraform/
+
+# Build output
+target/
+node_modules/
+
+# Editors and OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
