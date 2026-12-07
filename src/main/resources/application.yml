@@ -1,0 +1,62 @@
+# All environment-specific values come from env variables (Cloud Run fills TURNSTILE_SECRET_KEY from
+# Secret Manager). No default here contains a credential: an empty Turnstile secret fails closed.
+spring:
+  application:
+    name: craftedbyk-api
+  # Milestone 1: in-memory H2 in PostgreSQL mode (state is lost on scale-to-zero; PLAN.md sec 10a).
+  # Milestone 2 points SPRING_DATASOURCE_URL at Neon; the Flyway migrations stay the same.
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:h2:mem:craftedbyk;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+  # The Worker and Cloud Run front end terminate TLS; honour X-Forwarded-Proto so the app sees https.
+  forward-headers-strategy: framework
+  compression:
+    enabled: true
+    mime-types: application/json,image/svg+xml
+  error:
+    include-message: never
+    include-stacktrace: never
+
+# The gateway forwards /api/* unchanged, so actuator lives under /api to be reachable through it.
+management:
+  endpoints:
+    web:
+      base-path: /api/actuator
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+
+app:
+  cors:
+    allowed-origin-regex: '^https://([a-z0-9-]+\.)?craftedbyk\.com$'
+    # Only these origins may send credentials (cookies). Tool subdomains match the regex but not this list.
+    credentialed-origins: https://craftedbyk.com
+    extra-origins: []
+  turnstile:
+    secret-key: ${TURNSTILE_SECRET_KEY:}
+    verify-url: https://challenges.cloudflare.com/turnstile/v0/siteverify
+    expected-hostname-regex: '^craftedbyk\.com$'
+    timeout: 3s
+  session:
+    idle-timeout: 7d
+    absolute-timeout: 30d
+    touch-interval: 5m
+    purge-batch-size: 100
+  rate-limit:
+    heavy-per-minute: 30
+    general-per-minute: 120
+    max-tracked-clients: 10000

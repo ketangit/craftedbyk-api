@@ -1,0 +1,104 @@
+name: deploy-api
+
+# Builds the backend image, pushes it to Artifact Registry and points Cloud Run at it (PLAN.md sec 6
+# step 5). Only the image changes: service settings belong to design-spec/infra/gcp/30-cloudrun-config.ps1.
+# Keyless: GitHub OIDC -> WIF github-pool (bound to environment:production only) -> craftedbyk-api-deployer.
+#
+# Repository variables (identifiers, not secrets; set once by Ketan):
+#   GCP_WIF_PROVIDER  projects/<number>/locations/global/workloadIdentityPools/github-pool/providers/github-provider
+#   GCP_DEPLOYER_SA   craftedbyk-api-deployer@<project>.iam.gserviceaccount.com
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "gateway/**"
+      - ".github/workflows/deploy-gateway.yml"
+      - ".github/dependabot.yml"
+      - "**.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-api
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      REGION: us-east4
+      AR_REPO: craftedbyk-api
+      SERVICE: craftedbyk-api
+      WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+      DEPLOYER_SA: ${{ vars.GCP_DEPLOYER_SA }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+            objects.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            api.adoptium.net:443
+            repo.maven.apache.org:443
+            registry-1.docker.io:443
+            auth.docker.io:443
+            production.cloudflare.docker.com:443
+            dl.google.com:443
+            sts.googleapis.com:443
+            iamcredentials.googleapis.com:443
+            oauth2.googleapis.com:443
+            www.googleapis.com:443
+            us-east4-docker.pkg.dev:443
+            run.googleapis.com:443
+            us-east4-run.googleapis.com:443
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+
+      - name: Build and test
+        run: mvn -B verify
+
+      - name: Authenticate to Google Cloud (WIF, no key)
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Build and push the image
+        run: |
+          set -euo pipefail
+          test -n "$WIF_PROVIDER" && test -n "$DEPLOYER_SA" || { echo "Set the GCP_WIF_PROVIDER and GCP_DEPLOYER_SA variables"; exit 1; }
+          project="${DEPLOYER_SA#*@}"; project="${project%%.*}"
+          image="${REGION}-docker.pkg.dev/${project}/${AR_REPO}/api:${GITHUB_SHA}"
+          echo "PROJECT=${project}" >> "$GITHUB_ENV"
+          echo "IMAGE=${image}" >> "$GITHUB_ENV"
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker build --pull -t "${image}" .
+          docker push "${image}"
+
+      - name: Deploy the new image (image only)
+        run: |
+          set -euo pipefail
+          gcloud run services update "${SERVICE}" \
+            --image="${IMAGE}" --region="${REGION}" --project="${PROJECT}" --quiet
+          gcloud run services describe "${SERVICE}" --region="${REGION}" --project="${PROJECT}" \
+            --format='value(status.latestReadyRevisionName)'
