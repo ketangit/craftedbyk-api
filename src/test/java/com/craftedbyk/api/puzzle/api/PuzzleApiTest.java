@@ -3,8 +3,6 @@ package com.craftedbyk.api.puzzle.api;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -51,42 +49,14 @@ class PuzzleApiTest extends ApiTestBase {
   }
 
   @Test
-  void exportReturnsSvgAttachment() throws Exception {
+  void publicSvgExportIsGone() throws Exception {
+    // Shoppers cannot download cut files. The laser operator uses /api/ops (OpsApiTest).
     mvc.perform(
             post("/api/puzzle/export?mode=NON_OVERLAP")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(VALID))
-        .andExpect(status().isOk())
-        .andExpect(content().contentTypeCompatibleWith("image/svg+xml"))
-        .andExpect(
-            header()
-                .string(
-                    "Content-Disposition",
-                    org.hamcrest.Matchers.containsString("jigsaw-non_overlap-seed42.svg")));
-  }
-
-  @Test
-  void overlapAndNonOverlapExportsDiffer() throws Exception {
-    String overlap =
-        mvc.perform(
-                post("/api/puzzle/export?mode=OVERLAP")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(VALID))
-            .andReturn()
-            .getResponse()
-            .getContentAsString();
-    String nonOverlap =
-        mvc.perform(
-                post("/api/puzzle/export?mode=NON_OVERLAP")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(VALID))
-            .andReturn()
-            .getResponse()
-            .getContentAsString();
-    org.junit.jupiter.api.Assertions.assertNotEquals(overlap, nonOverlap);
-    org.junit.jupiter.api.Assertions.assertTrue(
-        overlap.length() > nonOverlap.length(),
-        "overlapping export duplicates shared edges and must be larger");
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.error").value("forbidden"));
   }
 
   @Test
@@ -95,15 +65,13 @@ class PuzzleApiTest extends ApiTestBase {
     String withPieceWidth = VALID.replace("\"tileRadius\":6.0", "\"pieceWidth\":12.0");
     String expected =
         mvc.perform(
-                post("/api/puzzle/export?mode=NON_OVERLAP")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(VALID))
+                post("/api/puzzle/generate").contentType(MediaType.APPLICATION_JSON).content(VALID))
             .andReturn()
             .getResponse()
             .getContentAsString();
     String actual =
         mvc.perform(
-                post("/api/puzzle/export?mode=NON_OVERLAP")
+                post("/api/puzzle/generate")
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(withPieceWidth))
             .andExpect(status().isOk())
@@ -145,19 +113,6 @@ class PuzzleApiTest extends ApiTestBase {
     mvc.perform(
             post("/api/puzzle/generate").contentType(MediaType.APPLICATION_JSON).content(invalid))
         .andExpect(status().isBadRequest());
-  }
-
-  @Test
-  void exportWithoutTurnstileTokenIsRejected() throws Exception {
-    new TestBrowser(context)
-        .fetchCsrf()
-        .withoutTurnstile()
-        .perform(
-            post("/api/puzzle/export?mode=NON_OVERLAP")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(VALID))
-        .andExpect(status().isForbidden())
-        .andExpect(jsonPath("$.error").value("turnstile_failed"));
   }
 
   @Test

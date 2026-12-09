@@ -60,3 +60,10 @@ app:
     heavy-per-minute: 30
     general-per-minute: 120
     max-tracked-clients: 10000
+  # Laser-operator endpoints /api/ops/** (Cloudflare Access). Both values are public identifiers,
+  # set on Cloud Run by design-spec/infra. Empty values keep the endpoints closed (fail closed).
+  ops:
+    access-team-domain: ${APP_OPS_ACCESS_TEAM_DOMAIN:}
+    access-aud: ${APP_OPS_ACCESS_AUD:}
+    allow-unauthenticated: false
+    ref-base-url: https://craftedbyk.com/ref?

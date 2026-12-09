@@ -62,7 +62,7 @@ class CorsTest extends ApiTestBase {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"/api/orders", "/api/puzzle/export", "/api/cart/items"})
+  @ValueSource(strings = {"/api/orders", "/api/puzzle/generate", "/api/cart/items"})
   void preflightIsAnsweredWithoutCsrfOrTurnstile(String path) throws Exception {
     new TestBrowser(context)
         .withoutTurnstile()

@@ -85,6 +85,33 @@ describe("buildUpstreamHeaders", () => {
   });
 });
 
+describe("Cloudflare Access assertion", () => {
+  const incoming = new Headers({
+    "cf-access-jwt-assertion": "access-jwt",
+    cookie: "CF_Authorization=access-jwt; __Host-XSRF-TOKEN=t1",
+  });
+
+  it("goes upstream only for the operator paths", () => {
+    expect(buildUpstreamHeaders(incoming, "id", "/api/ops/puzzle.svg").get("cf-access-jwt-assertion")).toBe(
+      "access-jwt",
+    );
+    expect(buildUpstreamHeaders(incoming, "id", "/api/ops/orders/abc").get("cf-access-jwt-assertion")).toBe(
+      "access-jwt",
+    );
+  });
+
+  it.each(["/api/orders", "/api/puzzle/generate", "/api/opsx/orders/abc", "/api/ops", ""])(
+    "is removed on %s",
+    (path) => {
+      expect(buildUpstreamHeaders(incoming, "id", path).has("cf-access-jwt-assertion")).toBe(false);
+    },
+  );
+
+  it("never forwards the CF_Authorization cookie", () => {
+    expect(buildUpstreamHeaders(incoming, "id", "/api/ops/puzzle.svg").get("cookie")).toBe("__Host-XSRF-TOKEN=t1");
+  });
+});
+
 describe("allowedSetCookie", () => {
   it.each([
     ["__Host-ck_session=s; Path=/; Secure; HttpOnly; SameSite=Strict", true],

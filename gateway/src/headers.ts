@@ -19,6 +19,13 @@ export const REQUEST_HEADER_ALLOWLIST: readonly string[] = [
   "user-agent",
 ];
 
+/**
+ * Cloudflare Access sets this header after it signs in the laser operator. It goes upstream only
+ * for the operator paths, where the API verifies it. On other paths it is removed.
+ */
+export const ACCESS_ASSERTION_HEADER = "cf-access-jwt-assertion";
+export const OPS_PATH_PREFIX = "/api/ops/";
+
 export const SESSION_COOKIE = "__Host-ck_session";
 export const XSRF_COOKIE = "__Host-XSRF-TOKEN";
 export const ALLOWED_COOKIES: readonly string[] = [SESSION_COOKIE, XSRF_COOKIE];
@@ -47,11 +54,15 @@ export function filterCookieHeader(cookie: string | null): string | null {
  * Builds the upstream request headers: the allowlist, the filtered Cookie header, and the
  * headers the Worker sets itself (client IP, proto, request ID, Cloud Run ID token).
  */
-export function buildUpstreamHeaders(incoming: Headers, idToken: string): Headers {
+export function buildUpstreamHeaders(incoming: Headers, idToken: string, pathname = ""): Headers {
   const out = new Headers();
   for (const name of REQUEST_HEADER_ALLOWLIST) {
     const value = incoming.get(name);
     if (value !== null) out.set(name, value);
+  }
+  if (pathname.startsWith(OPS_PATH_PREFIX)) {
+    const assertion = incoming.get(ACCESS_ASSERTION_HEADER);
+    if (assertion !== null) out.set(ACCESS_ASSERTION_HEADER, assertion);
   }
   const cookie = filterCookieHeader(incoming.get("cookie"));
   if (cookie !== null) out.set("cookie", cookie);
