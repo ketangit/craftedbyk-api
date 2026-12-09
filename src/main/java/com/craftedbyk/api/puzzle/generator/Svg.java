@@ -11,7 +11,10 @@ final class Svg {
    * trailing zeros stripped.
    */
   static String fmt(double v) {
-    if (v == Math.rint(v) && !Double.isInfinite(v)) {
+    if (Double.isFinite(v)
+        && v == Math.rint(v)
+        && v >= Long.MIN_VALUE
+        && v <= Long.MAX_VALUE) {
       return Long.toString((long) v);
     }
     String s = String.format(java.util.Locale.ROOT, "%.6f", v);
