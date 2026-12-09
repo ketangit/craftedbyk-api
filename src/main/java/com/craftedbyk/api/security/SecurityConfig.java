@@ -3,6 +3,7 @@ package com.craftedbyk.api.security;
 import com.craftedbyk.api.config.RateLimitFilter;
 import com.craftedbyk.api.config.RateLimitProperties;
 import com.craftedbyk.api.config.SecurityHeadersFilter;
+import com.craftedbyk.api.ops.OpsAccess;
 import com.craftedbyk.api.session.SessionCookieFilter;
 import com.craftedbyk.api.session.SessionProperties;
 import com.craftedbyk.api.session.SessionService;
@@ -40,7 +41,8 @@ import org.springframework.web.filter.CorsFilter;
  *       on every non-GET request.
  *   <li>CORS with an exact origin regex; credentials only for the configured origins (sec 5.1).
  *   <li>Endpoints follow the sec 3.2 table (Milestone 1: no checkout or webhook); everything else
- *       is denied.
+ *       is denied. The laser-operator endpoints {@code /api/ops/**} need a Cloudflare Access JWT
+ *       ({@link OpsAccess}).
  *   <li>Filter order: CORS, CSRF, session cookie, rate limit, Turnstile. The custom filters are
  *       constructed here, not declared as beans, so the servlet container doesn't register them a
  *       second time.
@@ -110,7 +112,8 @@ public class SecurityConfig {
       SessionService sessions,
       SessionProperties sessionProps,
       RateLimitProperties rateLimitProps,
-      TurnstileVerificationService turnstile)
+      TurnstileVerificationService turnstile,
+      OpsAccess opsAccess)
       throws Exception {
     ClientIpResolver ipResolver = new ClientIpResolver();
     SessionCookieFilter sessionFilter =
@@ -141,9 +144,12 @@ public class SecurityConfig {
                 .permitAll()
                 .requestMatchers(HttpMethod.DELETE, "/api/cart/items/*", "/api/cart")
                 .permitAll()
-                .requestMatchers(
-                    HttpMethod.POST, "/api/puzzle/generate", "/api/puzzle/export", "/api/orders")
+                .requestMatchers(HttpMethod.POST, "/api/puzzle/generate", "/api/orders")
                 .permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/ops/orders/*")
+                .access(opsAccess)
+                .requestMatchers(HttpMethod.POST, "/api/ops/puzzle.svg")
+                .access(opsAccess)
                 .requestMatchers(HttpMethod.GET, "/api/actuator/health", "/api/actuator/health/**")
                 .permitAll()
                 .requestMatchers("/error")

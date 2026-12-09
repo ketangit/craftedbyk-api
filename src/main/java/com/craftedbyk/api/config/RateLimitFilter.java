@@ -13,8 +13,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * In-memory, per-client token-bucket rate limiter for {@code /api/**}. CPU-heavy endpoints (puzzle
- * generate and export, placing an order, adding an item to the cart, which may run the generator)
- * get a tighter budget than reads.
+ * generation, the operator SVG and order lookup, placing an order, adding an item to the cart,
+ * which may run the generator) get a tighter budget than reads.
  *
  * <p>Keyed on {@link ClientIpResolver} ({@code X-Client-IP} from the gateway Worker), so one
  * visitor can't exhaust another's budget. With {@code max_instances = 1} in Milestone 1 the
@@ -53,7 +53,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
     String path = request.getRequestURI();
     String method = request.getMethod();
     return ("POST".equals(method)
-            && (path.startsWith("/api/puzzle/") || path.equals("/api/orders")))
+            && (path.startsWith("/api/puzzle/")
+                || path.startsWith("/api/ops/")
+                || path.equals("/api/orders")))
+        || ("GET".equals(method) && path.startsWith("/api/ops/"))
         || ("PUT".equals(method) && path.equals("/api/cart/items"));
   }
 

@@ -29,19 +29,22 @@ The `local` profile adds `http://localhost:3000` to CORS, uses the Turnstile tes
 - CSRF: double-submit. The cookie `__Host-XSRF-TOKEN` must be equal to the header `X-XSRF-TOKEN` for each request that is not `GET`, `HEAD`, `TRACE` or `OPTIONS`.
 - Sessions: cookie `__Host-ck_session` (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`). 256-bit random ID. The database keeps only the SHA-256 hash. The API makes a session only at the first cart write. It rotates the session when an order is made.
 - Cart: on the server. The API calculates prices again when it reads the cart and when it makes the order.
-- Turnstile: `POST /api/orders` and `POST /api/puzzle/export`. The check fails closed. The secret comes from the environment variable `TURNSTILE_SECRET_KEY`.
-- Rate limit: one bucket for each client IP address (`X-Client-IP` from the gateway). Heavy requests: 30 a minute. Other requests: 120 a minute.
+- Turnstile: `POST /api/orders`. The check fails closed. The secret comes from the environment variable `TURNSTILE_SECRET_KEY`.
+- Laser operator: `GET /api/ops/orders/{ref}` and `POST /api/ops/puzzle.svg`. `ops/OpsAccess` grants them only with a valid Cloudflare Access JWT in `Cf-Access-Jwt-Assertion` (RS256 from the team JWKS, issuer, AUD tag, expiry, email claim). The values come from `APP_OPS_ACCESS_TEAM_DOMAIN` and `APP_OPS_ACCESS_AUD`. If they are empty, the endpoints are closed. Only the `local` profile can set `app.ops.allow-unauthenticated`. Shoppers cannot download cut files: `/api/puzzle/export` does not exist.
+- Operator SVG (`ops/OpsSvgRenderer`): one file in mm for LightBurn. Groups: `pieces-color` (piece fills, no outline), `qr-back` (QR code of the `/ref` link, `#0000FF`, centered and mirrored left to right), `cut` (the non-overlapping laser output, black 0.1).
+- Ref ID (`puzzle/ref/RefCode`): the generator parameters in a compact binary record, base64url. No database. **Format v1 is frozen**, because the QR codes are engraved. `craftedbyk-web/lib/refcode.ts` is the second implementation. Both pass `src/test/resources/refcode-vectors.json`. Do not change the vectors.
+- Rate limit: one bucket for each client IP address (`X-Client-IP` from the gateway). Heavy requests (puzzle generation, `/api/ops/*`, orders, cart writes): 30 a minute. Other requests: 120 a minute.
 
 ## Rules that you must keep
 
 - **SVG output:** the generator makes the same SVG as the original JavaScript generator. It uses `StrictMath`. Do not change `StrictMath` to `Math`. The tests with `src/test/resources/golden-*.svg` must pass.
-- Only the `COLORED` export has colors. It has exactly one `fill="#rrggbb"` for each piece. The cut-file exports use black lines of width `0.1`.
+- Only the `COLORED` export has colors. It has exactly one `fill="#rrggbb"` for each piece. The cut-file exports use black lines of width `0.1`. `OpsSvgRenderer` reads the piece fills from the `COLORED` output, so keep this rule.
 - `CircleFractalJigsaw.assignPieceColors` and `craftedbyk-web/lib/palette.ts` must use the same palette and the same color rule.
 - Do not change the original `createFrame` and `exportSvg*` methods. Panel shapes are overloads.
 - Spotless must pass.
 - Both stages of the `Dockerfile` use Java 25. Do not accept a Dependabot change to a different Temurin version.
 - Do not add an actuator endpoint other than `health`.
-- In the gateway, keep the allowlists for request headers, cookies and `Set-Cookie`. Do not send `Authorization` to the API.
+- In the gateway, keep the allowlists for request headers, cookies and `Set-Cookie`. Do not send `Authorization` to the API. The gateway sends `Cf-Access-Jwt-Assertion` only for `/api/ops/*`.
 
 ## Workflows
 

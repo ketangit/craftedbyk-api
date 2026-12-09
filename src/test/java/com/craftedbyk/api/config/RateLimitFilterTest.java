@@ -45,16 +45,18 @@ class RateLimitFilterTest {
     assertThat(call("POST", "/api/orders", "198.51.100.3")).isEqualTo(429);
     assertThat(call("GET", "/api/products", "198.51.100.3")).isEqualTo(200);
     assertThat(call("PUT", "/api/cart/items", "198.51.100.3")).isEqualTo(429); // heavy too
+    assertThat(call("GET", "/api/ops/orders/x", "198.51.100.3")).isEqualTo(429); // operator
+    assertThat(call("POST", "/api/ops/puzzle.svg", "198.51.100.3")).isEqualTo(429);
   }
 
   @Test
   void budgetRefillsOverAMinute() throws Exception {
     for (int i = 0; i < 3; i++) {
-      call("POST", "/api/puzzle/export", "198.51.100.4");
+      call("POST", "/api/puzzle/generate", "198.51.100.4");
     }
-    assertThat(call("POST", "/api/puzzle/export", "198.51.100.4")).isEqualTo(429);
+    assertThat(call("POST", "/api/puzzle/generate", "198.51.100.4")).isEqualTo(429);
     nanos.addAndGet(60_000_000_000L);
-    assertThat(call("POST", "/api/puzzle/export", "198.51.100.4")).isEqualTo(200);
+    assertThat(call("POST", "/api/puzzle/generate", "198.51.100.4")).isEqualTo(200);
   }
 
   @Test

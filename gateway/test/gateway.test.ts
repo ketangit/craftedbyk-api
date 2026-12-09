@@ -212,6 +212,19 @@ describe("proxying", () => {
     expect(seen!.headers.get("x-serverless-authorization")).toMatch(/^Bearer /);
   });
 
+  it("passes the Cloudflare Access assertion to /api/ops/* only", async () => {
+    const seen: Request[] = [];
+    net.upstream = (r) => {
+      seen.push(r);
+      return new Response("ok");
+    };
+    const headers = { "cf-access-jwt-assertion": "access-jwt" };
+    await handle(req("/api/ops/orders/abc", { headers }), makeEnv(key), net.deps());
+    await handle(req("/api/orders/abc", { headers }), makeEnv(key), net.deps());
+    expect(seen[0].headers.get("cf-access-jwt-assertion")).toBe("access-jwt");
+    expect(seen[1].headers.get("cf-access-jwt-assertion")).toBeNull();
+  });
+
   it("passes redirects through instead of following them", async () => {
     net.upstream = () => new Response(null, { status: 302, headers: { location: "https://elsewhere.example/" } });
     const res = await handle(req("/api/x"), makeEnv(key), net.deps());

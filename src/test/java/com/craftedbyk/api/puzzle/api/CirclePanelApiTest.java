@@ -2,7 +2,6 @@ package com.craftedbyk.api.puzzle.api;
 
 import static org.hamcrest.Matchers.greaterThan;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -37,25 +36,6 @@ class CirclePanelApiTest extends ApiTestBase {
         .andExpect(jsonPath("$.widthMm").value(110.0))
         .andExpect(jsonPath("$.heightMm").value(110.0))
         .andExpect(jsonPath("$.priceCentsByMaterial.BIRCH_PLY").value(greaterThan(0)));
-  }
-
-  @Test
-  void circlePanelExportsSvgWithDiscFrame() throws Exception {
-    String svg =
-        mvc.perform(
-                post("/api/puzzle/export?mode=NON_OVERLAP")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(CIRCLE))
-            .andExpect(status().isOk())
-            .andExpect(content().contentTypeCompatibleWith("image/svg+xml"))
-            .andReturn()
-            .getResponse()
-            .getContentAsString();
-    org.junit.jupiter.api.Assertions.assertTrue(svg.contains("width=\"110mm\""));
-    // Geometry is trimmed to the disc — no clip path, but both frame rings cut.
-    org.junit.jupiter.api.Assertions.assertFalse(svg.contains("clip-path"));
-    org.junit.jupiter.api.Assertions.assertTrue(svg.contains("A 49 49 0 0,1"));
-    org.junit.jupiter.api.Assertions.assertTrue(svg.contains("A 55 55 0 0,1"));
   }
 
   @Test

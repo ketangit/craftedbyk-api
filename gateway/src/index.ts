@@ -87,7 +87,7 @@ export async function handle(request: Request, env: Env, deps: Deps): Promise<Re
     deps.fetch(
       new Request(upstreamUrl, {
         method: request.method,
-        headers: buildUpstreamHeaders(request.headers, idToken),
+        headers: buildUpstreamHeaders(request.headers, idToken, url.pathname),
         body,
         redirect: "manual",
       }),
