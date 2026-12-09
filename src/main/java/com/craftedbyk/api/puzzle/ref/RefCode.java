@@ -64,7 +64,8 @@ public final class RefCode {
     if (seedFloat) {
       writeFloat64(out, spec.seed);
     } else {
-      long s = (long) spec.seed;
+      // Exact: isSmallInteger checked that the seed is an integer with |seed| < 2^31.
+      long s = Math.round(spec.seed);
       writeVarint(out, s >= 0 ? 2 * s : -2 * s - 1);
     }
     writeVarint(out, spec.ncols);

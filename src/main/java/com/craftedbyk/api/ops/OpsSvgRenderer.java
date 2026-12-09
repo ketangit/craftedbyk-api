@@ -120,7 +120,7 @@ public final class OpsSvgRenderer {
   }
 
   static String fmt(double v) {
-    if (v == Math.rint(v) && !Double.isInfinite(v)) return Long.toString((long) v);
+    if (v == Math.rint(v) && !Double.isInfinite(v)) return Long.toString(Math.round(v));
     String s = String.format(Locale.ROOT, "%.4f", v);
     int end = s.length();
     while (s.charAt(end - 1) == '0') end--;
