@@ -227,16 +227,6 @@ public class OpsController {
         products
             .findById(item.getProductId())
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "unknown_product"));
-    return new PuzzleSpec(
-        p.getSeed(),
-        false,
-        p.getNcols(),
-        p.getNrows(),
-        p.getTileRadius(),
-        p.getFrame(),
-        p.getFrameCorner(),
-        p.getMinPieceSize(),
-        p.getMaxPieceSize(),
-        TileShape.valueOf(p.getShape()));
+    return p.toSpec();
   }
 }

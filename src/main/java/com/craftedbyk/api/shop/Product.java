@@ -1,5 +1,7 @@
 package com.craftedbyk.api.shop;
 
+import com.craftedbyk.api.puzzle.generator.PuzzleSpec;
+import com.craftedbyk.api.puzzle.generator.TileShape;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -138,5 +140,20 @@ public class Product {
 
   public String getShape() {
     return shape;
+  }
+
+  /** The generator input of this product (a square panel). */
+  public PuzzleSpec toSpec() {
+    return new PuzzleSpec(
+        seed,
+        false,
+        ncols,
+        nrows,
+        tileRadius,
+        frame,
+        frameCorner,
+        minPieceSize,
+        maxPieceSize,
+        TileShape.valueOf(shape));
   }
 }
