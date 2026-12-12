@@ -10,3 +10,8 @@ app:
   # Ops endpoints without Cloudflare Access. Permitted only with this profile (OpsAccess.create).
   ops:
     allow-unauthenticated: true
+  # Ref ID key for local development and tests only: a PUBLIC test value (the base64 of the
+  # ASCII text "craftedbyk-local-test-refid-key!"). Never a real key here.
+  refid:
+    keys:
+      "[1]": Y3JhZnRlZGJ5ay1sb2NhbC10ZXN0LXJlZmlkLWtleSE=

@@ -78,6 +78,7 @@ export class FakeNet {
   iamStatus = 200;
   clock = { ms: Date.UTC(2026, 11, 6, 12, 0, 0) };
   cache = new FakeCache();
+  previewCache = new FakeCache();
   upstream: UpstreamHandler = () =>
     new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
 
@@ -85,6 +86,7 @@ export class FakeNet {
     return {
       fetch: (r) => this.fetch(r),
       openCache: async () => this.cache as unknown as Cache,
+      openPreviewCache: async () => this.previewCache as unknown as Cache,
       now: () => this.clock.ms,
     };
   }

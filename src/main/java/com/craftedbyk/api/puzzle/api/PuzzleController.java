@@ -1,6 +1,7 @@
 package com.craftedbyk.api.puzzle.api;
 
 import com.craftedbyk.api.puzzle.generator.PuzzleSpec;
+import com.craftedbyk.api.puzzle.ref.RefIds;
 import com.craftedbyk.api.puzzle.service.GeneratedPuzzle;
 import com.craftedbyk.api.puzzle.service.PricingService;
 import com.craftedbyk.api.puzzle.service.PuzzleService;
@@ -19,10 +20,13 @@ public class PuzzleController {
 
   private final PuzzleService puzzleService;
   private final PricingService pricingService;
+  private final RefIds refIds;
 
-  public PuzzleController(PuzzleService puzzleService, PricingService pricingService) {
+  public PuzzleController(
+      PuzzleService puzzleService, PricingService pricingService, RefIds refIds) {
     this.puzzleService = puzzleService;
     this.pricingService = pricingService;
+    this.refIds = refIds;
   }
 
   @PostMapping("/generate")
@@ -38,8 +42,7 @@ public class PuzzleController {
         spec.widthMm(),
         spec.heightMm(),
         puzzle.jigsaw().npieces(),
-        puzzle.piecePaths(),
-        puzzle.framePath(),
+        refIds.encode(puzzle.resolvedSpec()),
         quotes);
   }
 }

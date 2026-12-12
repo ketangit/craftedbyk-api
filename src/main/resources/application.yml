@@ -67,3 +67,8 @@ app:
     access-aud: ${APP_OPS_ACCESS_AUD:}
     allow-unauthenticated: false
     ref-base-url: https://craftedbyk.com/ref?
+  # Ref ID format v2 keys (base64, 256 bits). Cloud Run sets REFID_KEY_1 from Secret Manager
+  # refid-key:1. A new key gets the next number; never remove one. Without a key the API does not start.
+  refid:
+    keys:
+      "[1]": ${REFID_KEY_1:}

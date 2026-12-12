@@ -30,10 +30,11 @@ The `local` profile adds `http://localhost:3000` to CORS, uses the Turnstile tes
 - Sessions: cookie `__Host-ck_session` (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`). 256-bit random ID. The database keeps only the SHA-256 hash. The API makes a session only at the first cart write. It rotates the session when an order is made.
 - Cart: on the server. The API calculates prices again when it reads the cart and when it makes the order.
 - Turnstile: `POST /api/orders`. The check fails closed. The secret comes from the environment variable `TURNSTILE_SECRET_KEY`.
-- Laser operator: `GET /api/ops/orders/{ref}` and `POST /api/ops/puzzle.svg`. `ops/OpsAccess` grants them only with a valid Cloudflare Access JWT in `Cf-Access-Jwt-Assertion` (RS256 from the team JWKS, issuer, AUD tag, expiry, email claim). The values come from `APP_OPS_ACCESS_TEAM_DOMAIN` and `APP_OPS_ACCESS_AUD`. If they are empty, the endpoints are closed. Only the `local` profile can set `app.ops.allow-unauthenticated`. Shoppers cannot download cut files: `/api/puzzle/export` does not exist.
+- Laser operator: `GET /api/ops/orders/{ref}`, `GET /api/ops/ref/{refId}`, `POST /api/ops/puzzle.svg` and `POST /api/ops/puzzle/geometry`. `ops/OpsAccess` grants them only with a valid Cloudflare Access JWT in `Cf-Access-Jwt-Assertion` (RS256 from the team JWKS, issuer, AUD tag, expiry, email claim). The values come from `APP_OPS_ACCESS_TEAM_DOMAIN` and `APP_OPS_ACCESS_AUD`. If they are empty, the endpoints are closed. Only the `local` profile can set `app.ops.allow-unauthenticated`. Shoppers cannot download cut files: `/api/puzzle/export` does not exist.
 - Operator SVG (`ops/OpsSvgRenderer`): one file in mm for LightBurn. Groups: `pieces-color` (piece fills, no outline), `qr-back` (QR code of the `/ref` link, `#0000FF`, centered and mirrored left to right), `cut` (the non-overlapping laser output, black 0.1).
-- Ref ID (`puzzle/ref/RefCode`): the generator parameters in a compact binary record, base64url. No database. **Format v1 is frozen**, because the QR codes are engraved. `craftedbyk-web/lib/refcode.ts` is the second implementation. Both pass `src/test/resources/refcode-vectors.json`. Do not change the vectors.
-- Rate limit: one bucket for each client IP address (`X-Client-IP` from the gateway). Heavy requests (puzzle generation, `/api/ops/*`, orders, cart writes): 30 a minute. Other requests: 120 a minute.
+- Ref ID format v2 (`puzzle/ref/RefIds`): AES-256-GCM of the parameter record (`RefCode`), with a nonce from HMAC-SHA256 of the record, so the same puzzle always gets the same ID. Byte 1 is the key number: `app.refid.keys.<n>` from `REFID_KEY_<n>` (Secret Manager `refid-key:<n>`). The API encrypts with the highest number and does not start without a key. Never remove a key: the QR codes on sold puzzles need it. Only the API can read an ID. The `local` profile and the tests use a public test key.
+- Customer previews: `GET /api/puzzle/preview/{refId}.png?w=480|1200` (`puzzle/preview/PreviewRenderer`, Java 2D) is the only picture that customers get. It has the craftedbyk.com watermark in the pixels (`resources/watermark`, no font at run time). `POST /api/puzzle/generate` and `GET /api/puzzle/ref/{refId}` return no piece geometry and no parameters. Only `/api/ops/*` returns geometry.
+- Rate limit: one bucket for each client IP address (`X-Client-IP` from the gateway). Heavy requests (puzzle generation, `GET /api/puzzle/*`, `/api/ops/*`, orders, cart writes): 30 a minute. Other requests: 120 a minute.
 
 ## Rules that you must keep
 
@@ -44,6 +45,8 @@ The `local` profile adds `http://localhost:3000` to CORS, uses the Turnstile tes
 - Spotless must pass.
 - Both stages of the `Dockerfile` use Java 25. Do not accept a Dependabot change to a different Temurin version.
 - Do not add an actuator endpoint other than `health`.
+- Do not add piece geometry or generator parameters to a public response. Do not draw the preview without the watermark.
+- The gateway caches only `GET /api/puzzle/preview/<refId>.png` (no query or `?w=480|1200`), and only a 200 PNG with `public` cache headers and no `Set-Cookie`.
 - In the gateway, keep the allowlists for request headers, cookies and `Set-Cookie`. Do not send `Authorization` to the API. The gateway sends `Cf-Access-Jwt-Assertion` only for `/api/ops/*`.
 
 ## Workflows

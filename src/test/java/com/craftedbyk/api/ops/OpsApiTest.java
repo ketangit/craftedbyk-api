@@ -14,7 +14,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.craftedbyk.api.ApiTestBase;
 import com.craftedbyk.api.TestBrowser;
-import com.craftedbyk.api.puzzle.ref.RefCode;
+import com.craftedbyk.api.puzzle.api.PuzzleRequest;
+import com.craftedbyk.api.puzzle.generator.TileShape;
+import com.craftedbyk.api.puzzle.ref.RefIds;
 import com.jayway.jsonpath.JsonPath;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
@@ -29,6 +31,7 @@ import java.util.Date;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
@@ -38,6 +41,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 /** /api/ops/** with a Cloudflare Access JWT signed by a test key. */
 class OpsApiTest extends ApiTestBase {
+
+  @Autowired RefIds refIds;
 
   static final String TEAM = "https://craftedbyk-test.cloudflareaccess.com";
   static final String AUD = "a".repeat(64);
@@ -119,6 +124,53 @@ class OpsApiTest extends ApiTestBase {
   }
 
   @Test
+  void newOperatorEndpointsNeedTheAssertion() throws Exception {
+    String refId =
+        refIds.encode(
+            new PuzzleRequest(
+                    42, false, 8, 8, 6.0, null, 6, 4, 4, 12, TileShape.CIRCULAR, null, null)
+                .toSpec());
+    operator.perform(get("/api/ops/ref/" + refId)).andExpect(status().isForbidden());
+    operator
+        .perform(
+            post("/api/ops/puzzle/geometry").contentType(MediaType.APPLICATION_JSON).content(SPEC))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void operatorReadsARefIdAndGetsTheGeometry() throws Exception {
+    String refId =
+        refIds.encode(
+            new PuzzleRequest(
+                    42, false, 8, 8, 6.0, null, 6, 4, 4, 12, TileShape.CIRCULAR, null, null)
+                .toSpec());
+    operator
+        .perform(get("/api/ops/ref/" + refId).header(OpsAccess.ASSERTION_HEADER, validToken()))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Cache-Control", "private, no-store"))
+        .andExpect(jsonPath("$.params.seed").value(42.0))
+        .andExpect(jsonPath("$.params.ncols").value(8))
+        .andExpect(jsonPath("$.refUrl").value("https://craftedbyk.com/ref?" + refId));
+    operator
+        .perform(
+            get("/api/ops/ref/not-a-ref-id-at-all")
+                .header(OpsAccess.ASSERTION_HEADER, validToken()))
+        .andExpect(status().isNotFound());
+    operator
+        .perform(
+            post("/api/ops/puzzle/geometry")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(SPEC)
+                .header(OpsAccess.ASSERTION_HEADER, validToken()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.pieceCount").value(5))
+        .andExpect(jsonPath("$.refId").value(refId))
+        .andExpect(jsonPath("$.refUrl").value("https://craftedbyk.com/ref?" + refId))
+        .andExpect(jsonPath("$.piecePaths", hasSize(5)))
+        .andExpect(jsonPath("$.framePath").isString());
+  }
+
+  @Test
   void invalidAssertionsAreForbidden() throws Exception {
     Instant later = Instant.now().plusSeconds(600);
     for (String bad :
@@ -138,7 +190,7 @@ class OpsApiTest extends ApiTestBase {
   @Test
   void operatorGetsALightBurnSvgWithTheRefQr() throws Exception {
     String refId =
-        RefCode.encode(
+        refIds.encode(
             new com.craftedbyk.api.puzzle.api.PuzzleRequest(
                     42,
                     false,
@@ -244,8 +296,8 @@ class OpsApiTest extends ApiTestBase {
             .getResponse()
             .getContentAsString();
     String refId = JsonPath.read(body, "$.items[0].refId");
-    assertThat(RefCode.decode(refId)).isPresent();
-    assertThat(RefCode.decode(refId).orElseThrow().panelShape.name()).isEqualTo("CIRCLE");
+    assertThat(refIds.decode(refId)).isPresent();
+    assertThat(refIds.decode(refId).orElseThrow().panelShape.name()).isEqualTo("CIRCLE");
   }
 
   @Test

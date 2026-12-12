@@ -8,6 +8,23 @@ import java.util.List;
 public record GeneratedPuzzle(
     PuzzleSpec spec, CircleFractalJigsaw jigsaw, double seedUsed, double coloringSeed) {
 
+  /** The spec with the seed that was used: always deterministic, so it has a ref ID. */
+  public PuzzleSpec resolvedSpec() {
+    return new PuzzleSpec(
+        seedUsed,
+        false,
+        spec.ncols,
+        spec.nrows,
+        spec.tileRadius,
+        spec.frame,
+        spec.frameCorner,
+        spec.minPieceSize,
+        spec.maxPieceSize,
+        spec.shape,
+        spec.panelShape,
+        spec.panelDiameter);
+  }
+
   public List<String> piecePaths() {
     return jigsaw.multipaths(spec.frame, spec.tileRadius, spec.shape);
   }

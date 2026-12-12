@@ -306,3 +306,54 @@ describe("retry after Google rejects the token", () => {
     expect(net.mints).toBe(3);
   });
 });
+
+describe("preview edge cache", () => {
+  const png = (headers: Record<string, string> = {}) =>
+    new Response("PNG-BYTES", {
+      status: 200,
+      headers: { "content-type": "image/png", "cache-control": "max-age=31536000, public, immutable", ...headers },
+    });
+  const path = "/api/puzzle/preview/AgEabcdefghijklmnopqrstuvwxyz0123456789-_ABCDEFGH.png";
+
+  it("a miss calls Cloud Run and stores; a hit does not call Cloud Run", async () => {
+    net.upstream = () => png();
+    const first = await handle(req(`${path}?w=480`), makeEnv(key), net.deps());
+    expect(first.status).toBe(200);
+    expect(await first.text()).toBe("PNG-BYTES");
+    expect(net.upstreamCalls).toBe(1);
+    expect([...net.previewCache.store.keys()]).toEqual([`https://craftedbyk.com${path}?w=480`]);
+
+    const second = await handle(req(`${path}?w=480`), makeEnv(key), net.deps());
+    expect(await second.text()).toBe("PNG-BYTES");
+    expect(net.upstreamCalls).toBe(1);
+  });
+
+  it("no query and w=1200 share one entry", async () => {
+    net.upstream = () => png();
+    await handle(req(path), makeEnv(key), net.deps());
+    await handle(req(`${path}?w=1200`), makeEnv(key), net.deps());
+    expect(net.upstreamCalls).toBe(1);
+  });
+
+  it("does not store errors, cookies or other content", async () => {
+    for (const res of [
+      () => new Response(JSON.stringify({ error: "invalid_ref" }), { status: 400, headers: { "content-type": "application/json" } }),
+      () => png({ "set-cookie": "__Host-ck_session=x; Path=/; Secure; HttpOnly" }),
+      () => png({ "cache-control": "private, no-store" }),
+    ]) {
+      net.upstream = res;
+      await handle(req(path), makeEnv(key), net.deps());
+    }
+    expect(net.previewCache.store.size).toBe(0);
+  });
+
+  it("other widths, extra query keys and other methods bypass the cache", async () => {
+    net.upstream = () => png();
+    for (const p of [`${path}?w=2000`, `${path}?w=480&x=1`, `${path}?w=480&w=1200`]) {
+      await handle(req(p), makeEnv(key), net.deps());
+    }
+    await handle(req("/api/puzzle/generate", { method: "POST", body: "{}" }), makeEnv(key), net.deps());
+    expect(net.previewCache.store.size).toBe(0);
+    expect(net.upstreamCalls).toBe(4);
+  });
+});

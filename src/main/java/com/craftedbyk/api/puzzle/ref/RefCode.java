@@ -4,15 +4,12 @@ import com.craftedbyk.api.puzzle.generator.PanelShape;
 import com.craftedbyk.api.puzzle.generator.PuzzleSpec;
 import com.craftedbyk.api.puzzle.generator.TileShape;
 import java.io.ByteArrayOutputStream;
-import java.util.Base64;
 import java.util.Optional;
-import java.util.regex.Pattern;
 
 /**
- * Stateless puzzle reference ID: the ID <em>is</em> the generator parameters, so the {@code
- * /ref?<id>} link needs no database. Format v1 is FROZEN: QR codes engraved on puzzles must keep
- * working. A new layout needs a new version byte. {@code craftedbyk-web/lib/refcode.ts} is the
- * second implementation; both pass the same vectors ({@code refcode-vectors.json}).
+ * The parameter record of a ref ID: the generator parameters in a compact binary layout, so the
+ * {@code /ref?<id>} link needs no database. {@link RefIds} encrypts this record into the opaque
+ * format v2 ID; the record itself never leaves the API.
  *
  * <pre>
  * byte 0   version = 1
@@ -26,14 +23,13 @@ import java.util.regex.Pattern;
  * </pre>
  *
  * Varints are unsigned LEB128 of at most 5 bytes (values below 2^32). Float64 is IEEE 754
- * big-endian. The result is base64url without padding. The seed is the resolved seed: a decoded
- * spec is always deterministic.
+ * big-endian. The seed is the resolved seed: a decoded spec is always deterministic.
  */
 public final class RefCode {
 
+  /** The layout version of the record (byte 0). */
   public static final int VERSION = 1;
 
-  private static final Pattern ID_FORMAT = Pattern.compile("^[A-Za-z0-9_-]{8,96}$");
   private static final long INT32_LIMIT = 1L << 31;
   private static final long UINT32_LIMIT = 1L << 32;
   private static final TileShape[] SHAPES = {
@@ -42,8 +38,8 @@ public final class RefCode {
 
   private RefCode() {}
 
-  /** Encodes a deterministic spec. The caller passes the resolved seed. */
-  public static String encode(PuzzleSpec spec) {
+  /** The record of a deterministic spec. The caller passes the resolved seed. */
+  static byte[] toRecord(PuzzleSpec spec) {
     if (spec.nonDeterministic) {
       throw new IllegalArgumentException("encode the resolved seed, not a non-deterministic spec");
     }
@@ -82,23 +78,12 @@ public final class RefCode {
     int sum = checksum(out.toByteArray(), out.size());
     out.write(sum >>> 8);
     out.write(sum & 0xff);
-    return Base64.getUrlEncoder().withoutPadding().encodeToString(out.toByteArray());
+    return out.toByteArray();
   }
 
-  /** Decodes an ID. Empty if the format, version, checksum or a value range is not valid. */
-  public static Optional<PuzzleSpec> decode(String id) {
-    if (id == null || !ID_FORMAT.matcher(id).matches()) return Optional.empty();
-    byte[] b;
-    try {
-      b = Base64.getUrlDecoder().decode(id);
-    } catch (IllegalArgumentException e) {
-      return Optional.empty();
-    }
-    // Canonical only: one ID for each puzzle (the last character must not carry extra bits).
-    if (!Base64.getUrlEncoder().withoutPadding().encodeToString(b).equals(id)) {
-      return Optional.empty();
-    }
-    if (b.length < 4) return Optional.empty();
+  /** Reads a record. Empty if the version, checksum or a value range is not valid. */
+  static Optional<PuzzleSpec> fromRecord(byte[] b) {
+    if (b == null || b.length < 4) return Optional.empty();
     int body = b.length - 2;
     int expected = ((b[body] & 0xff) << 8) | (b[body + 1] & 0xff);
     if (checksum(b, body) != expected) return Optional.empty();
