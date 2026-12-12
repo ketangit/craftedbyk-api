@@ -114,7 +114,12 @@ class OpsSvgRendererTest {
     assertThat(engrave.indexOf("id=\"qr\"")).isLessThan(engrave.indexOf("id=\"k-mark\""));
     assertThat(engrave.indexOf("id=\"k-mark\"")).isLessThan(engrave.indexOf("id=\"wordmark\""));
     // Only the engrave color: no brand fill colors reach LightBurn.
-    assertThat(engrave).doesNotContain("#C4552F").doesNotContain("#3B2418");
+    assertThat(engrave)
+        .doesNotContain("#C4552F")
+        .doesNotContain("#3B2418")
+        .doesNotContain("style=");
+    // The text keeps its letter holes open.
+    assertThat(engrave).contains("fill-rule=\"evenodd\"");
   }
 
   @Test
@@ -131,7 +136,10 @@ class OpsSvgRendererTest {
     assertThat(l.qrTop()).isCloseTo(170 - bottom, within());
     assertThat(l.height()).isCloseTo(bottom - l.qrTop(), within());
     assertThat(OpsSvgRenderer.kMarkWidthMm()).isBetween(30.0, 40.0);
-    assertThat(OpsSvgRenderer.wordmarkHeightMm()).isBetween(10.0, 25.0);
+    // The text craftedbyk.com from resources/craftedbyk.svg, at its own size.
+    assertThat(OpsSvgRenderer.wordmarkWidthMm())
+        .isCloseTo(84.808, org.assertj.core.data.Offset.offset(0.01));
+    assertThat(OpsSvgRenderer.wordmarkHeightMm()).isBetween(10.0, 11.0);
   }
 
   @Test

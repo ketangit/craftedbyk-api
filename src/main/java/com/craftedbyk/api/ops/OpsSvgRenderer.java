@@ -4,11 +4,15 @@ import com.craftedbyk.api.puzzle.generator.PanelShape;
 import com.craftedbyk.api.puzzle.preview.SvgPath;
 import com.craftedbyk.api.puzzle.service.GeneratedPuzzle;
 import io.nayuki.qrcodegen.QrCode;
+import java.awt.Shape;
+import java.awt.geom.AffineTransform;
 import java.awt.geom.Rectangle2D;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -21,8 +25,9 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li><b>Bottom part</b> (left): the panel outline as a cut ({@code bottom-cut}), and the
  *       engraving ({@code bottom-engrave}, blue {@value #ENGRAVE_COLOR}, filled): the QR code of
- *       the {@code /ref} link, the K mark and the header wordmark. The three are centered left to
- *       right, stacked with equal gaps, and the group is centered top to bottom.
+ *       the {@code /ref} link, the K mark and the text craftedbyk.com ({@code
+ *       resources/craftedbyk.svg}). The three are centered left to right, stacked with equal gaps,
+ *       and the group is centered top to bottom.
  *   <li><b>Top part</b> (right, group {@code top-part}): the filled pieces in the preview colors
  *       ({@code pieces-color}, the operator sets them to "Output off"), and the non-overlapping cut
  *       lines ({@code cut}, black, width 0.1).
@@ -40,7 +45,6 @@ public final class OpsSvgRenderer {
   static final double QR_MM = 48;
 
   static final double K_MARK_HEIGHT_MM = 42;
-  static final double WORDMARK_WIDTH_MM = 85;
   static final double ITEM_GAP_MM = 10;
 
   /** Space kept free at the edge of a rectangular part. */
@@ -57,8 +61,9 @@ public final class OpsSvgRenderer {
   private static final Pattern WIDTH = Pattern.compile(" width=\"([0-9.]+)mm\"");
 
   private static final Art K_MARK = Art.load(List.of("k-mark-circle.path"));
-  private static final Art WORDMARK =
-      Art.load(List.of("header-wordmark.path", "header-k-sliced.path", "header-spark.path"));
+
+  /** The text "craftedbyk.com" as laser outlines, in millimetres (its own size is used). */
+  private static final Art WORDMARK = Art.loadSvg("/craftedbyk.svg");
 
   private OpsSvgRenderer() {}
 
@@ -148,7 +153,11 @@ public final class OpsSvgRenderer {
   record Layout(double scale, double qrTop, double kTop, double wordTop, double height) {}
 
   static double wordmarkHeightMm() {
-    return WORDMARK_WIDTH_MM * WORDMARK.bounds.getHeight() / WORDMARK.bounds.getWidth();
+    return WORDMARK.bounds.getHeight();
+  }
+
+  static double wordmarkWidthMm() {
+    return WORDMARK.bounds.getWidth();
   }
 
   static double kMarkWidthMm() {
@@ -157,7 +166,7 @@ public final class OpsSvgRenderer {
 
   static Layout layout(Part part) {
     double height = QR_MM + K_MARK_HEIGHT_MM + wordmarkHeightMm() + 2 * ITEM_GAP_MM;
-    double width = Math.max(QR_MM, Math.max(kMarkWidthMm(), WORDMARK_WIDTH_MM));
+    double width = Math.max(QR_MM, Math.max(kMarkWidthMm(), wordmarkWidthMm()));
     double scale = Math.min(1, Math.min(part.freeHeight() / height, part.freeWidth() / width));
     scale = Math.max(scale, QR_MIN_MM / QR_MM);
     double top = part.cy() - scale * height / 2;
@@ -182,13 +191,7 @@ public final class OpsSvgRenderer {
             part.cx(),
             l.kTop(),
             K_MARK_HEIGHT_MM * l.scale() / K_MARK.bounds.getHeight()));
-    g.append(
-        art(
-            "wordmark",
-            WORDMARK,
-            part.cx(),
-            l.wordTop(),
-            WORDMARK_WIDTH_MM * l.scale() / WORDMARK.bounds.getWidth()));
+    g.append(art("wordmark", WORDMARK, part.cx(), l.wordTop(), l.scale()));
     g.append("</g>");
     return g.toString();
   }
@@ -209,9 +212,14 @@ public final class OpsSvgRenderer {
         .append(fmt(e))
         .append(' ')
         .append(fmt(f))
-        .append(")\">");
-    for (String d : art.paths) {
-      s.append("<path d=\"").append(d).append("\"></path>");
+        .append(")\"");
+    if (art.evenOdd) s.append(" fill-rule=\"evenodd\"");
+    s.append('>');
+    for (int i = 0; i < art.paths.size(); i++) {
+      s.append("<path ");
+      String inner = art.transforms.get(i);
+      if (!inner.isEmpty()) s.append("transform=\"").append(inner).append("\" ");
+      s.append("d=\"").append(art.paths.get(i)).append("\"></path>");
     }
     return s.append("</g>").toString();
   }
@@ -261,30 +269,69 @@ public final class OpsSvgRenderer {
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
   }
 
-  /** Path resources from {@code resources/watermark} (see its README) and their joint bounds. */
-  private record Art(List<String> paths, Rectangle2D bounds) {
+  /**
+   * Artwork paths, each with its own SVG transform (empty: none), and their joint bounds after
+   * those transforms. {@code evenOdd}: holes in letters are subpaths and stay open.
+   */
+  private record Art(
+      List<String> paths, List<String> transforms, Rectangle2D bounds, boolean evenOdd) {
+
+    private static final Pattern SVG_PATH = Pattern.compile("<path\\b([^>]*?)\\sd=\"([^\"]*)\"");
+    private static final Pattern MATRIX = Pattern.compile("transform=\"matrix\\(([^)]*)\\)\"");
+
+    /** Path resources from {@code resources/watermark} (see its README). */
     static Art load(List<String> names) {
       List<String> paths =
           names.stream()
               .map(name -> {
-                try (InputStream in =
-                    OpsSvgRenderer.class.getResourceAsStream("/watermark/" + name)) {
-                  if (in == null) {
-                    throw new IllegalStateException("missing resource watermark/" + name);
-                  }
-                  String text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-                  return text.substring(text.indexOf('\n') + 1).trim();
-                } catch (IOException e) {
-                  throw new UncheckedIOException(e);
-                }
+                String text = read("/watermark/" + name);
+                return text.substring(text.indexOf('\n') + 1).trim();
               })
               .toList();
+      List<String> none = paths.stream().map(p -> "").toList();
+      return new Art(paths, none, bounds(paths, none), false);
+    }
+
+    /** The paths of an SVG file in mm units, with their {@code matrix(...)} transforms. */
+    static Art loadSvg(String resource) {
+      String text = read(resource);
+      List<String> paths = new ArrayList<>();
+      List<String> transforms = new ArrayList<>();
+      Matcher m = SVG_PATH.matcher(text);
+      while (m.find()) {
+        Matcher t = MATRIX.matcher(m.group(1));
+        transforms.add(t.find() ? "matrix(" + t.group(1) + ")" : "");
+        paths.add(m.group(2));
+      }
+      if (paths.isEmpty()) throw new IllegalStateException("no path in " + resource);
+      return new Art(List.copyOf(paths), List.copyOf(transforms), bounds(paths, transforms), true);
+    }
+
+    private static Rectangle2D bounds(List<String> paths, List<String> transforms) {
       Rectangle2D bounds = null;
-      for (String d : paths) {
-        Rectangle2D b = SvgPath.parse(d).getBounds2D();
+      for (int i = 0; i < paths.size(); i++) {
+        Shape shape = SvgPath.parse(paths.get(i));
+        String t = transforms.get(i);
+        if (!t.isEmpty()) {
+          double[] v =
+              Arrays.stream(t.substring(7, t.length() - 1).trim().split("[,\\s]+"))
+                  .mapToDouble(Double::parseDouble)
+                  .toArray();
+          shape = new AffineTransform(v).createTransformedShape(shape);
+        }
+        Rectangle2D b = shape.getBounds2D();
         bounds = bounds == null ? b : bounds.createUnion(b);
       }
-      return new Art(paths, bounds);
+      return bounds;
+    }
+
+    private static String read(String resource) {
+      try (InputStream in = OpsSvgRenderer.class.getResourceAsStream(resource)) {
+        if (in == null) throw new IllegalStateException("missing resource " + resource);
+        return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
     }
   }
 }

@@ -1,6 +1,6 @@
 # Watermark resources
 
-`PreviewRenderer` draws these SVG paths into each customer preview PNG. `OpsSvgRenderer` puts the header paths and the K mark into the operator's laser file (engrave layer). Java 2D draws paths only, so the API needs no font at run time.
+`PreviewRenderer` draws these SVG paths into each customer preview PNG. `OpsSvgRenderer` puts the K mark into the operator's laser file (engrave layer). The text `craftedbyk.com` of that file comes from `src/main/resources/craftedbyk.svg` (laser outlines in mm, from Ketan's LightBurn sample). Java 2D draws paths only, so the API needs no font at run time.
 
 | File | Source |
 |---|---|
