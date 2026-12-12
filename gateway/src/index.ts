@@ -150,7 +150,7 @@ async function proxy(request: Request, url: URL, env: Env, deps: Deps): Promise<
     return json(502, "bad_gateway");
   }
 
-  const { headers, droppedCookies } = buildClientHeaders(upstream.headers);
+  const { headers, droppedCookies } = buildClientHeaders(upstream.headers, url.pathname);
   if (droppedCookies.length > 0) {
     console.warn(JSON.stringify({ event: "set_cookie_dropped", names: droppedCookies, path: url.pathname }));
   }

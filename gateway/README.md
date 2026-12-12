@@ -13,10 +13,12 @@ Per request:
    kept in the named Cache API cache `craftedbyk-previews`. The Worker stores only a 200 PNG with
    `public` cache headers and no `Set-Cookie`. A hit does not call Cloud Run.
 3. Forwards an allowlist of request headers and only the cookies `__Host-ck_session` and
-   `__Host-XSRF-TOKEN`; sets `X-Client-IP`, `X-Forwarded-Proto`, `X-Request-Id` and
+   `__Host-XSRF-TOKEN` (on `/api/ops/*` also the operator cookies `__Host-ck_ops` and
+   `__Host-ck_ops_login`); sets `X-Client-IP`, `X-Forwarded-Proto`, `X-Request-Id` and
    `X-Serverless-Authorization`. `Authorization` is never forwarded.
-4. Strips Google's response headers and lets `Set-Cookie` through only for the two cookies with
-   `__Host-` attributes (`Secure`, `Path=/`, no `Domain`; the session cookie also `HttpOnly`).
+4. Strips Google's response headers and lets `Set-Cookie` through only for those cookies (the
+   operator cookies only from `/api/ops/*`) with `__Host-` attributes (`Secure`, `Path=/`, no
+   `Domain`; the session and operator cookies also `HttpOnly`).
 5. If Google's front end rejects the token (401 with `WWW-Authenticate`, or a 403 HTML page),
    it evicts the token and retries once; at most one forced refresh per minute per isolate. App
    responses (JSON 403 for CSRF or Turnstile) are never retried.

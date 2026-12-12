@@ -212,17 +212,29 @@ describe("proxying", () => {
     expect(seen!.headers.get("x-serverless-authorization")).toMatch(/^Bearer /);
   });
 
-  it("passes the Cloudflare Access assertion to /api/ops/* only", async () => {
+  it("passes the operator cookies to /api/ops/* only, and their Set-Cookie back", async () => {
     const seen: Request[] = [];
     net.upstream = (r) => {
       seen.push(r);
-      return new Response("ok");
+      return new Response(null, {
+        status: 302,
+        headers: {
+          location: "/ops",
+          "set-cookie": "__Host-ck_ops=s2; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=3600",
+        },
+      });
     };
-    const headers = { "cf-access-jwt-assertion": "access-jwt" };
-    await handle(req("/api/ops/orders/abc", { headers }), makeEnv(key), net.deps());
-    await handle(req("/api/orders/abc", { headers }), makeEnv(key), net.deps());
-    expect(seen[0].headers.get("cf-access-jwt-assertion")).toBe("access-jwt");
-    expect(seen[1].headers.get("cf-access-jwt-assertion")).toBeNull();
+    const headers = { cookie: "__Host-ck_ops=s1", "cf-access-jwt-assertion": "access-jwt" };
+    const ops = await handle(req("/api/ops/callback?code=c&state=s", { headers }), makeEnv(key), net.deps());
+    const other = await handle(req("/api/orders/abc", { headers }), makeEnv(key), net.deps());
+    expect(seen[0].headers.get("cookie")).toBe("__Host-ck_ops=s1");
+    expect(seen[0].headers.get("cf-access-jwt-assertion")).toBeNull();
+    expect(seen[1].headers.get("cookie")).toBeNull();
+    expect(ops.status).toBe(302);
+    expect(ops.headers.get("location")).toBe("/ops");
+    expect(ops.headers.get("set-cookie")).toMatch(/^__Host-ck_ops=s2;/);
+    expect(ops.headers.get("cache-control")).toBe("private, no-store");
+    expect(other.headers.get("set-cookie")).toBeNull();
   });
 
   it("passes redirects through instead of following them", async () => {

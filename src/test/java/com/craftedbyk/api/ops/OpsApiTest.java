@@ -18,17 +18,10 @@ import com.craftedbyk.api.puzzle.api.PuzzleRequest;
 import com.craftedbyk.api.puzzle.generator.TileShape;
 import com.craftedbyk.api.puzzle.ref.RefIds;
 import com.jayway.jsonpath.JsonPath;
-import com.nimbusds.jose.JOSEObjectType;
-import com.nimbusds.jose.JWSAlgorithm;
-import com.nimbusds.jose.JWSHeader;
-import com.nimbusds.jose.crypto.RSASSASigner;
-import com.nimbusds.jose.jwk.RSAKey;
-import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
-import com.nimbusds.jwt.JWTClaimsSet;
-import com.nimbusds.jwt.SignedJWT;
-import java.time.Instant;
-import java.util.Date;
+import java.net.URI;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,61 +29,43 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
-import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.util.UriComponentsBuilder;
 
-/** /api/ops/** with a Cloudflare Access JWT signed by a test key. */
+/**
+ * The operator endpoints behind the Google sign-in. Google is replaced: the test passes a signed ID
+ * token as the authorization "code", and {@link FakeGoogle} returns it from the exchange.
+ */
 class OpsApiTest extends ApiTestBase {
 
+  static final String OPERATOR = "ketan@craftedbyk.com";
+
   @Autowired RefIds refIds;
+  @Autowired FakeGoogle google;
 
-  static final String TEAM = "https://craftedbyk-test.cloudflareaccess.com";
-  static final String AUD = "a".repeat(64);
-  static final RSAKey KEY = newKey();
-  static final RSAKey OTHER_KEY = newKey();
+  /** Google's exchange replaced; the real ID token checks run with the test key. */
+  static class FakeGoogle extends OpsGoogle {
+    String lastVerifier;
 
-  private static RSAKey newKey() {
-    try {
-      return new RSAKeyGenerator(2048).keyID("test").generate();
-    } catch (Exception e) {
-      throw new IllegalStateException(e);
+    FakeGoogle(OpsProperties props) {
+      super(props, RestClient.create(), GoogleTokens.decoder());
+    }
+
+    @Override
+    protected Optional<String> exchange(String code, String verifier) {
+      lastVerifier = verifier;
+      return Optional.of(code);
     }
   }
 
   @TestConfiguration
-  static class AccessWithTestKey {
+  static class FakeGoogleConfig {
     @Bean
     @Primary
-    OpsAccess testOpsAccess() throws Exception {
-      NimbusJwtDecoder decoder = NimbusJwtDecoder.withPublicKey(KEY.toRSAPublicKey()).build();
-      decoder.setJwtValidator(OpsAccess.validator(TEAM, AUD));
-      return new OpsAccess(decoder, false);
+    FakeGoogle fakeGoogle(OpsProperties props) {
+      return new FakeGoogle(props);
     }
-  }
-
-  static String token(RSAKey key, String issuer, String aud, Instant exp, String email)
-      throws Exception {
-    JWTClaimsSet.Builder claims =
-        new JWTClaimsSet.Builder()
-            .issuer(issuer)
-            .audience(List.of(aud))
-            .subject("operator-1")
-            .issueTime(Date.from(Instant.now().minusSeconds(60)))
-            .expirationTime(Date.from(exp));
-    if (email != null) claims.claim("email", email);
-    SignedJWT jwt =
-        new SignedJWT(
-            new JWSHeader.Builder(JWSAlgorithm.RS256)
-                .keyID(key.getKeyID())
-                .type(JOSEObjectType.JWT)
-                .build(),
-            claims.build());
-    jwt.sign(new RSASSASigner(key));
-    return jwt.serialize();
-  }
-
-  static String validToken() throws Exception {
-    return token(KEY, TEAM, AUD, Instant.now().plusSeconds(600), "ops@craftedbyk.com");
   }
 
   static final String SPEC =
@@ -105,6 +80,33 @@ class OpsApiTest extends ApiTestBase {
   @BeforeEach
   void setup() throws Exception {
     operator = browser();
+    assertThat(signIn(operator, Map.of())).isEqualTo(OpsLoginController.OPS_PAGE);
+  }
+
+  /**
+   * Runs login and callback. {@code claims} changes the ID token. Returns the callback Location.
+   */
+  private String signIn(TestBrowser browser, Map<String, Object> claims) throws Exception {
+    String location =
+        browser
+            .perform(get("/api/ops/login"))
+            .andExpect(status().isFound())
+            .andReturn()
+            .getResponse()
+            .getHeader("Location");
+    Map<String, String> q =
+        UriComponentsBuilder.fromUri(URI.create(location))
+            .build()
+            .getQueryParams()
+            .toSingleValueMap();
+    String nonce = (String) claims.getOrDefault("nonce", q.get("nonce"));
+    String idToken = GoogleTokens.token(OPERATOR, nonce, claims);
+    return browser
+        .perform(get("/api/ops/callback").param("code", idToken).param("state", q.get("state")))
+        .andExpect(status().isFound())
+        .andReturn()
+        .getResponse()
+        .getHeader("Location");
   }
 
   private static MockHttpServletRequestBuilder svgRequest(String body) {
@@ -112,29 +114,154 @@ class OpsApiTest extends ApiTestBase {
   }
 
   @Test
-  void withoutTheAccessAssertionEverythingIsForbidden() throws Exception {
-    operator
-        .perform(get("/api/ops/orders/AAAAAAAAAAAAAAAAAAAAAA"))
-        .andExpect(status().isForbidden())
-        .andExpect(jsonPath("$.error").value("forbidden"));
-    operator
-        .perform(svgRequest(SPEC))
-        .andExpect(status().isForbidden())
-        .andExpect(jsonPath("$.error").value("forbidden"));
+  void loginRedirectsToGoogleWithPkceAndTheHostedDomain() throws Exception {
+    TestBrowser b = browser();
+    var res =
+        b.perform(get("/api/ops/login")).andExpect(status().isFound()).andReturn().getResponse();
+    URI location = URI.create(res.getHeader("Location"));
+    Map<String, String> q =
+        UriComponentsBuilder.fromUri(location).build().getQueryParams().toSingleValueMap();
+    assertThat(location.getHost()).isEqualTo("accounts.google.com");
+    assertThat(q)
+        .containsEntry("client_id", "test-client.apps.googleusercontent.com")
+        .containsEntry("redirect_uri", "https://craftedbyk.com/api/ops/callback")
+        .containsEntry("response_type", "code")
+        .containsEntry("code_challenge_method", "S256")
+        .containsEntry("hd", "craftedbyk.com")
+        .containsKeys("state", "nonce", "code_challenge");
+    assertThat(q.get("scope")).isIn("openid email", "openid%20email");
+    String loginCookie = res.getHeader("Set-Cookie");
+    assertThat(loginCookie)
+        .startsWith(OpsAccess.LOGIN_COOKIE + "=")
+        .contains("HttpOnly", "Secure", "Path=/", "SameSite=Lax", "Max-Age=600")
+        .doesNotContain("Domain");
+    // The callback gets the verifier whose S256 challenge went to Google.
+    String idToken = GoogleTokens.token(OPERATOR, q.get("nonce"), Map.of());
+    b.perform(get("/api/ops/callback").param("code", idToken).param("state", q.get("state")))
+        .andExpect(status().isFound());
+    assertThat(OpsSession.challenge(google.lastVerifier)).isEqualTo(q.get("code_challenge"));
   }
 
   @Test
-  void newOperatorEndpointsNeedTheAssertion() throws Exception {
-    String refId =
-        refIds.encode(
-            new PuzzleRequest(
-                    42, false, 8, 8, 6.0, null, 6, 4, 4, 12, TileShape.CIRCULAR, null, null)
-                .toSpec());
-    operator.perform(get("/api/ops/ref/" + refId)).andExpect(status().isForbidden());
+  void callbackSetsAOneHourStrictSessionCookie() throws Exception {
+    TestBrowser b = browser();
+    String location =
+        b.perform(get("/api/ops/login")).andReturn().getResponse().getHeader("Location");
+    Map<String, String> q =
+        UriComponentsBuilder.fromUri(URI.create(location))
+            .build()
+            .getQueryParams()
+            .toSingleValueMap();
+    List<String> cookies =
+        b.perform(
+                get("/api/ops/callback")
+                    .param("code", GoogleTokens.token(OPERATOR, q.get("nonce"), Map.of()))
+                    .param("state", q.get("state")))
+            .andExpect(status().isFound())
+            .andExpect(header().string("Location", "/ops"))
+            .andExpect(header().string("Cache-Control", "no-store"))
+            .andReturn()
+            .getResponse()
+            .getHeaders("Set-Cookie");
+    assertThat(cookies)
+        .anySatisfy(
+            c -> assertThat(c).startsWith(OpsAccess.LOGIN_COOKIE + "=;").contains("Max-Age=0"))
+        .anySatisfy(c ->
+            assertThat(c)
+                .startsWith(OpsAccess.SESSION_COOKIE + "=")
+                .contains("HttpOnly", "Secure", "Path=/", "SameSite=Strict", "Max-Age=3600")
+                .doesNotContain("Domain"));
+    b.perform(get("/api/ops/me"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.email").value(OPERATOR))
+        .andExpect(jsonPath("$.expiresAt").isString())
+        .andExpect(header().string("Cache-Control", "private, no-store"));
+  }
+
+  @Test
+  void withoutASessionEveryOperatorEndpointAsksForSignIn() throws Exception {
+    TestBrowser stranger = browser();
+    for (MockHttpServletRequestBuilder r :
+        List.of(
+            get("/api/ops/me"),
+            get("/api/ops/orders/AAAAAAAAAAAAAAAAAAAAAA"),
+            get("/api/ops/ref/AAAA"),
+            svgRequest(SPEC),
+            post("/api/ops/puzzle/geometry").contentType(MediaType.APPLICATION_JSON).content(SPEC),
+            post("/api/ops/logout"))) {
+      stranger
+          .perform(r)
+          .andExpect(status().isUnauthorized())
+          .andExpect(jsonPath("$.error").value("ops_sign_in"));
+    }
+  }
+
+  @Test
+  void forgedOrAlteredSessionCookiesAreRefused() throws Exception {
+    String good = operator.cookie(OpsAccess.SESSION_COOKIE);
+    String flipped = (good.charAt(3) == 'A' ? "B" : "A");
+    for (String bad :
+        List.of(
+            good.substring(0, 3) + flipped + good.substring(4),
+            good + "x",
+            "bm90LWEtc2Vzc2lvbg.c2ln",
+            "")) {
+      TestBrowser b = browser();
+      b.setCookie(OpsAccess.SESSION_COOKIE, bad);
+      b.perform(get("/api/ops/me")).andExpect(status().isUnauthorized());
+    }
+  }
+
+  @Test
+  void refusedSignInsGoBackToOpsWithoutASession() throws Exception {
+    List<Map<String, Object>> bad =
+        List.of(
+            Map.of("email", "someone@craftedbyk.com"), // not an operator
+            Map.of("hd", "example.com"), // other domain
+            Map.of("email_verified", false),
+            Map.of("aud", "other-client.apps.googleusercontent.com"),
+            Map.of("iss", "https://evil.example.com"),
+            Map.of("nonce", "replayed-nonce"),
+            Map.of("expired", true),
+            Map.of("signer", "other"));
+    for (Map<String, Object> claims : bad) {
+      TestBrowser b = browser();
+      assertThat(signIn(b, claims)).as(claims.toString()).isEqualTo(OpsLoginController.FAILED_PAGE);
+      assertThat(b.cookie(OpsAccess.SESSION_COOKIE)).as(claims.toString()).isNull();
+    }
+  }
+
+  @Test
+  void callbackNeedsTheLoginCookieAndItsState() throws Exception {
+    String idToken = GoogleTokens.token(OPERATOR, "n", Map.of());
+    // No login cookie.
+    browser()
+        .perform(get("/api/ops/callback").param("code", idToken).param("state", "s"))
+        .andExpect(header().string("Location", OpsLoginController.FAILED_PAGE));
+    // Wrong state.
+    TestBrowser b = browser();
+    b.perform(get("/api/ops/login"));
+    b.perform(get("/api/ops/callback").param("code", idToken).param("state", "wrong"))
+        .andExpect(header().string("Location", OpsLoginController.FAILED_PAGE));
+    // Google reported an error.
+    b.perform(get("/api/ops/login"));
+    b.perform(get("/api/ops/callback").param("error", "access_denied").param("state", "s"))
+        .andExpect(header().string("Location", OpsLoginController.FAILED_PAGE));
+    assertThat(b.cookie(OpsAccess.SESSION_COOKIE)).isNull();
+  }
+
+  @Test
+  void logoutEndsTheSession() throws Exception {
     operator
-        .perform(
-            post("/api/ops/puzzle/geometry").contentType(MediaType.APPLICATION_JSON).content(SPEC))
-        .andExpect(status().isForbidden());
+        .perform(post("/api/ops/logout"))
+        .andExpect(status().isNoContent())
+        .andExpect(header().string("Set-Cookie", startsWith(OpsAccess.SESSION_COOKIE + "=;")));
+    operator.perform(get("/api/ops/me")).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void logoutNeedsTheCsrfHeader() throws Exception {
+    operator.withoutCsrfHeader().perform(post("/api/ops/logout")).andExpect(status().isForbidden());
   }
 
   @Test
@@ -145,46 +272,22 @@ class OpsApiTest extends ApiTestBase {
                     42, false, 8, 8, 6.0, null, 6, 4, 4, 12, TileShape.CIRCULAR, null, null)
                 .toSpec());
     operator
-        .perform(get("/api/ops/ref/" + refId).header(OpsAccess.ASSERTION_HEADER, validToken()))
+        .perform(get("/api/ops/ref/" + refId))
         .andExpect(status().isOk())
         .andExpect(header().string("Cache-Control", "private, no-store"))
         .andExpect(jsonPath("$.params.seed").value(42.0))
         .andExpect(jsonPath("$.params.ncols").value(8))
         .andExpect(jsonPath("$.refUrl").value("https://craftedbyk.com/ref?" + refId));
+    operator.perform(get("/api/ops/ref/not-a-ref-id-at-all")).andExpect(status().isNotFound());
     operator
         .perform(
-            get("/api/ops/ref/not-a-ref-id-at-all")
-                .header(OpsAccess.ASSERTION_HEADER, validToken()))
-        .andExpect(status().isNotFound());
-    operator
-        .perform(
-            post("/api/ops/puzzle/geometry")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(SPEC)
-                .header(OpsAccess.ASSERTION_HEADER, validToken()))
+            post("/api/ops/puzzle/geometry").contentType(MediaType.APPLICATION_JSON).content(SPEC))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.pieceCount").value(5))
         .andExpect(jsonPath("$.refId").value(refId))
         .andExpect(jsonPath("$.refUrl").value("https://craftedbyk.com/ref?" + refId))
         .andExpect(jsonPath("$.piecePaths", hasSize(5)))
         .andExpect(jsonPath("$.framePath").isString());
-  }
-
-  @Test
-  void invalidAssertionsAreForbidden() throws Exception {
-    Instant later = Instant.now().plusSeconds(600);
-    for (String bad :
-        List.of(
-            token(OTHER_KEY, TEAM, AUD, later, "ops@craftedbyk.com"), // wrong signer
-            token(KEY, TEAM, "b".repeat(64), later, "ops@craftedbyk.com"), // other application
-            token(KEY, "https://evil.cloudflareaccess.com", AUD, later, "ops@craftedbyk.com"),
-            token(KEY, TEAM, AUD, Instant.now().minusSeconds(600), "ops@craftedbyk.com"),
-            token(KEY, TEAM, AUD, later, null), // no email: a service token, not a person
-            "not-a-jwt")) {
-      operator
-          .perform(svgRequest(SPEC).header(OpsAccess.ASSERTION_HEADER, bad))
-          .andExpect(status().isForbidden());
-    }
   }
 
   @Test
@@ -208,7 +311,7 @@ class OpsApiTest extends ApiTestBase {
                 .toSpec());
     String svg =
         operator
-            .perform(svgRequest(SPEC).header(OpsAccess.ASSERTION_HEADER, validToken()))
+            .perform(svgRequest(SPEC))
             .andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith("image/svg+xml"))
             .andExpect(
@@ -231,8 +334,7 @@ class OpsApiTest extends ApiTestBase {
   void nonDeterministicSpecIsRejected() throws Exception {
     operator
         .perform(
-            svgRequest(SPEC.replace("\"nonDeterministic\":false", "\"nonDeterministic\":true"))
-                .header(OpsAccess.ASSERTION_HEADER, validToken()))
+            svgRequest(SPEC.replace("\"nonDeterministic\":false", "\"nonDeterministic\":true")))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.error").value("seed_required"));
   }
@@ -273,12 +375,11 @@ class OpsApiTest extends ApiTestBase {
     String orderRef = JsonPath.read(placed, "$.orderRef");
 
     // The shopper cannot use the operator endpoint, even for their own order.
-    shopper.perform(get("/api/ops/orders/" + orderRef)).andExpect(status().isForbidden());
+    shopper.perform(get("/api/ops/orders/" + orderRef)).andExpect(status().isUnauthorized());
 
     String body =
         operator
-            .perform(
-                get("/api/ops/orders/" + orderRef).header(OpsAccess.ASSERTION_HEADER, validToken()))
+            .perform(get("/api/ops/orders/" + orderRef))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.orderRef").value(orderRef))
             .andExpect(jsonPath("$.customerName").value("Ada Lovelace"))
@@ -303,12 +404,8 @@ class OpsApiTest extends ApiTestBase {
   @Test
   void unknownAndMalformedOrderRefsAreNotFound() throws Exception {
     operator
-        .perform(
-            get("/api/ops/orders/AAAAAAAAAAAAAAAAAAAAAA")
-                .header(OpsAccess.ASSERTION_HEADER, validToken()))
+        .perform(get("/api/ops/orders/AAAAAAAAAAAAAAAAAAAAAA"))
         .andExpect(status().isNotFound());
-    operator
-        .perform(get("/api/ops/orders/bad").header(OpsAccess.ASSERTION_HEADER, validToken()))
-        .andExpect(status().isNotFound());
+    operator.perform(get("/api/ops/orders/bad")).andExpect(status().isNotFound());
   }
 }
