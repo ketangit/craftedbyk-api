@@ -17,5 +17,6 @@ export interface Env {
 export interface Deps {
   fetch: (request: Request) => Promise<Response>;
   openCache: () => Promise<Cache | undefined>;
+  openPreviewCache: () => Promise<Cache | undefined>; // watermarked preview PNGs (edge cache)
   now: () => number; // milliseconds since epoch
 }

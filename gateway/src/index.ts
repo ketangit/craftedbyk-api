@@ -7,6 +7,9 @@ import { buildClientHeaders, buildUpstreamHeaders, originAllowed } from "./heade
 import { CACHE_NAME, TokenError, evictIdToken, getIdToken } from "./token";
 
 export const MAX_BODY_BYTES = 1024 * 1024; // request bodies are buffered so a retry can resend them
+export const PREVIEW_CACHE_NAME = "craftedbyk-previews";
+const PREVIEW_PATH = /^\/api\/puzzle\/preview\/[A-Za-z0-9_-]{1,200}\.png$/;
+const PREVIEW_WIDTHS = new Set(["480", "1200"]);
 const FORCED_REFRESH_INTERVAL_MS = 60_000; // at most one forced token refresh per minute per isolate
 
 let lastForcedRefresh = -Infinity;
@@ -73,11 +76,49 @@ async function readBody(request: Request): Promise<ArrayBuffer | null | "too-lar
   return body.buffer;
 }
 
+/**
+ * The edge-cache key of a preview request, or null if the request is not a cacheable preview.
+ * Only `GET /api/puzzle/preview/<refId>.png` with no query or `?w=480|1200` qualifies, so a client
+ * cannot fill the cache with variants. The API answers the same bytes for the same key.
+ */
+export function previewCacheKey(request: Request, url: URL): string | null {
+  if (request.method !== "GET" || !PREVIEW_PATH.test(url.pathname)) return null;
+  const keys = [...url.searchParams.keys()];
+  const w = url.searchParams.get("w") ?? "1200";
+  if (keys.some((k) => k !== "w") || url.searchParams.getAll("w").length > 1 || !PREVIEW_WIDTHS.has(w)) {
+    return null;
+  }
+  return `${url.origin}${url.pathname}?w=${w}`;
+}
+
 export async function handle(request: Request, env: Env, deps: Deps): Promise<Response> {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/")) return json(404, "not_found");
 
   if (!originAllowed(request.headers.get("origin"), allowedOrigins(env))) return json(403, "origin_not_allowed");
+
+  const cacheKey = previewCacheKey(request, url);
+  const previews = cacheKey ? await deps.openPreviewCache() : undefined;
+  if (cacheKey && previews) {
+    const hit = await previews.match(cacheKey);
+    if (hit) return hit;
+  }
+  const res = await proxy(request, url, env, deps);
+  // Store only a clean success: a PNG, no cookie, publicly cacheable.
+  if (
+    cacheKey &&
+    previews &&
+    res.status === 200 &&
+    !res.headers.has("set-cookie") &&
+    (res.headers.get("content-type") ?? "").startsWith("image/png") &&
+    (res.headers.get("cache-control") ?? "").includes("public")
+  ) {
+    await previews.put(cacheKey, res.clone());
+  }
+  return res;
+}
+
+async function proxy(request: Request, url: URL, env: Env, deps: Deps): Promise<Response> {
 
   const body = await readBody(request);
   if (body === "too-large") return json(413, "payload_too_large");
@@ -122,6 +163,7 @@ export default {
     return handle(request, env, {
       fetch: (r) => fetch(r),
       openCache: () => caches.open(CACHE_NAME),
+      openPreviewCache: () => caches.open(PREVIEW_CACHE_NAME),
       now: () => Date.now(),
     });
   },

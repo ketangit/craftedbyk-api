@@ -56,7 +56,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
             && (path.startsWith("/api/puzzle/")
                 || path.startsWith("/api/ops/")
                 || path.equals("/api/orders")))
-        || ("GET".equals(method) && path.startsWith("/api/ops/"))
+        || ("GET".equals(method)
+            && (path.startsWith("/api/ops/") || path.startsWith("/api/puzzle/")))
         || ("PUT".equals(method) && path.equals("/api/cart/items"));
   }
 

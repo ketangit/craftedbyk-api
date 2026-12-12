@@ -9,6 +9,9 @@ Per request:
    gateway's own key is exchanged at Google STS (Workload Identity Federation, `cloudflare-pool`),
    then IAM Credentials `generateIdToken`. The token is cached in memory and in a named Cache API
    cache until 5 minutes before it expires, and only one mint runs at a time.
+   Watermarked preview PNGs (`GET /api/puzzle/preview/<refId>.png`, no query or `?w=480|1200`) are
+   kept in the named Cache API cache `craftedbyk-previews`. The Worker stores only a 200 PNG with
+   `public` cache headers and no `Set-Cookie`. A hit does not call Cloud Run.
 3. Forwards an allowlist of request headers and only the cookies `__Host-ck_session` and
    `__Host-XSRF-TOKEN`; sets `X-Client-IP`, `X-Forwarded-Proto`, `X-Request-Id` and
    `X-Serverless-Authorization`. `Authorization` is never forwarded.

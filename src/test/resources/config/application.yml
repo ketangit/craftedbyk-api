@@ -1,0 +1,6 @@
+# Tests only (loaded after the main application.yml). The ref ID key is a PUBLIC test value: the
+# base64 of the ASCII text "craftedbyk-local-test-refid-key!". Never a real key here.
+app:
+  refid:
+    keys:
+      "[1]": Y3JhZnRlZGJ5ay1sb2NhbC10ZXN0LXJlZmlkLWtleSE=

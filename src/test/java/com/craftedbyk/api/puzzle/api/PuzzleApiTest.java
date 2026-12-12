@@ -1,7 +1,6 @@
 package com.craftedbyk.api.puzzle.api;
 
 import static org.hamcrest.Matchers.greaterThan;
-import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -28,15 +27,16 @@ class PuzzleApiTest extends ApiTestBase {
       """;
 
   @Test
-  void generateReturnsGeometryAndQuotes() throws Exception {
+  void generateReturnsSizesRefIdAndQuotesButNoGeometry() throws Exception {
     mvc.perform(post("/api/puzzle/generate").contentType(MediaType.APPLICATION_JSON).content(VALID))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.seedUsed").value(42.0))
         .andExpect(jsonPath("$.pieceCount").value(5))
         .andExpect(jsonPath("$.widthMm").value(108.0))
         .andExpect(jsonPath("$.heightMm").value(108.0))
-        .andExpect(jsonPath("$.piecePaths", hasSize(5)))
-        .andExpect(jsonPath("$.framePath").isString())
+        .andExpect(jsonPath("$.refId").isString())
+        .andExpect(jsonPath("$.piecePaths").doesNotExist())
+        .andExpect(jsonPath("$.framePath").doesNotExist())
         .andExpect(jsonPath("$.priceCentsByMaterial.BIRCH_PLY").value(greaterThan(0)));
   }
 

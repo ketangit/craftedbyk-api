@@ -4,7 +4,7 @@ import com.craftedbyk.api.puzzle.api.PuzzleRequest;
 import com.craftedbyk.api.puzzle.generator.PanelShape;
 import com.craftedbyk.api.puzzle.generator.PuzzleSpec;
 import com.craftedbyk.api.puzzle.generator.TileShape;
-import com.craftedbyk.api.puzzle.ref.RefCode;
+import com.craftedbyk.api.puzzle.ref.RefIds;
 import com.craftedbyk.api.puzzle.service.GeneratedPuzzle;
 import com.craftedbyk.api.puzzle.service.PuzzleService;
 import com.craftedbyk.api.shop.CustomerOrder;
@@ -41,18 +41,21 @@ public class OpsController {
   private final PuzzleService puzzles;
   private final OpsProperties props;
   private final ObjectMapper json;
+  private final RefIds refIds;
 
   public OpsController(
       OrderRepository orders,
       ProductRepository products,
       PuzzleService puzzles,
       OpsProperties props,
-      ObjectMapper json) {
+      ObjectMapper json,
+      RefIds refIds) {
     this.orders = orders;
     this.products = products;
     this.puzzles = puzzles;
     this.props = props;
     this.json = json;
+    this.refIds = refIds;
   }
 
   /** Generator parameters in the shape of the website's {@code PuzzleParams}. */
@@ -112,7 +115,7 @@ public class OpsController {
         order.getItems().stream()
             .map(item -> {
               PuzzleSpec spec = specOf(item);
-              String refId = RefCode.encode(spec);
+              String refId = refIds.encode(spec);
               return new OpsLine(
                   item.getName(),
                   item.getMaterial(),
@@ -133,6 +136,42 @@ public class OpsController {
                 lines));
   }
 
+  /** The parameters of a ref ID. The browser cannot read a v2 ID, so {@code /ops} asks here. */
+  public record OpsRef(String refId, String refUrl, Params params) {}
+
+  @GetMapping("/ref/{refId}")
+  public ResponseEntity<OpsRef> ref(@PathVariable String refId) {
+    PuzzleSpec spec =
+        refIds
+            .decode(refId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "ref_not_found"));
+    return ResponseEntity.ok()
+        .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
+        .body(new OpsRef(refId, props.refBaseUrl() + refId, Params.of(spec)));
+  }
+
+  /** Piece and frame paths for the operator preview. Customers get only the watermarked PNG. */
+  public record OpsGeometry(
+      double widthMm, double heightMm, int pieceCount, List<String> piecePaths, String framePath) {}
+
+  @PostMapping("/puzzle/geometry")
+  public ResponseEntity<OpsGeometry> geometry(@Valid @RequestBody PuzzleRequest request) {
+    PuzzleSpec spec = request.toSpec();
+    if (spec.nonDeterministic) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "seed_required");
+    }
+    GeneratedPuzzle puzzle = puzzles.generate(spec);
+    return ResponseEntity.ok()
+        .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
+        .body(
+            new OpsGeometry(
+                spec.widthMm(),
+                spec.heightMm(),
+                puzzle.jigsaw().npieces(),
+                puzzle.piecePaths(),
+                puzzle.framePath()));
+  }
+
   /** One LightBurn-ready SVG: colored pieces, the mirrored QR code of the ref link, cut lines. */
   @PostMapping("/puzzle.svg")
   public ResponseEntity<String> svg(@Valid @RequestBody PuzzleRequest request) {
@@ -140,7 +179,7 @@ public class OpsController {
     if (spec.nonDeterministic) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "seed_required");
     }
-    String refId = RefCode.encode(spec);
+    String refId = refIds.encode(spec);
     GeneratedPuzzle puzzle = puzzles.generate(spec);
     return ResponseEntity.ok()
         .header(
