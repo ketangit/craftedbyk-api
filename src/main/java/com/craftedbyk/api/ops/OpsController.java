@@ -152,7 +152,13 @@ public class OpsController {
 
   /** Piece and frame paths for the operator preview. Customers get only the watermarked PNG. */
   public record OpsGeometry(
-      double widthMm, double heightMm, int pieceCount, List<String> piecePaths, String framePath) {}
+      String refId,
+      String refUrl,
+      double widthMm,
+      double heightMm,
+      int pieceCount,
+      List<String> piecePaths,
+      String framePath) {}
 
   @PostMapping("/puzzle/geometry")
   public ResponseEntity<OpsGeometry> geometry(@Valid @RequestBody PuzzleRequest request) {
@@ -161,10 +167,13 @@ public class OpsController {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "seed_required");
     }
     GeneratedPuzzle puzzle = puzzles.generate(spec);
+    String refId = refIds.encode(spec);
     return ResponseEntity.ok()
         .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
         .body(
             new OpsGeometry(
+                refId,
+                props.refBaseUrl() + refId,
                 spec.widthMm(),
                 spec.heightMm(),
                 puzzle.jigsaw().npieces(),

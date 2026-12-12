@@ -164,6 +164,8 @@ class OpsApiTest extends ApiTestBase {
                 .header(OpsAccess.ASSERTION_HEADER, validToken()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.pieceCount").value(5))
+        .andExpect(jsonPath("$.refId").value(refId))
+        .andExpect(jsonPath("$.refUrl").value("https://craftedbyk.com/ref?" + refId))
         .andExpect(jsonPath("$.piecePaths", hasSize(5)))
         .andExpect(jsonPath("$.framePath").isString());
   }
