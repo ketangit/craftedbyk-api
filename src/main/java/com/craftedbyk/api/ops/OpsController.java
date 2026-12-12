@@ -182,7 +182,7 @@ public class OpsController {
                 puzzle.framePath()));
   }
 
-  /** One LightBurn-ready SVG: colored pieces, the mirrored QR code of the ref link, cut lines. */
+  /** One LightBurn-ready SVG: bottom part (outline, QR code, K mark, wordmark) and the puzzle. */
   @PostMapping("/puzzle.svg")
   public ResponseEntity<String> svg(@Valid @RequestBody PuzzleRequest request) {
     PuzzleSpec spec = request.toSpec();

@@ -9,7 +9,7 @@ import java.awt.geom.Path2D;
  * the watermark resources use: {@code M L H V Q C A Z}, absolute and relative. Arcs are converted
  * from the SVG endpoint form to the center form (SVG 1.1, appendix F.6).
  */
-final class SvgPath {
+public final class SvgPath {
 
   private final String d;
   private int pos;
@@ -18,7 +18,7 @@ final class SvgPath {
     this.d = d;
   }
 
-  static Path2D.Double parse(String d) {
+  public static Path2D.Double parse(String d) {
     return new SvgPath(d).run();
   }
 

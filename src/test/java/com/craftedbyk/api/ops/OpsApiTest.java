@@ -326,7 +326,8 @@ class OpsApiTest extends ApiTestBase {
     assertThat(svg)
         .contains("<desc>https://craftedbyk.com/ref?" + refId + "</desc>")
         .contains("<g id=\"pieces-color\"")
-        .contains("<g id=\"qr-back\"")
+        .contains("<g id=\"bottom-engrave\"")
+        .contains("<g id=\"bottom-cut\"")
         .contains("<g id=\"cut\">");
   }
 

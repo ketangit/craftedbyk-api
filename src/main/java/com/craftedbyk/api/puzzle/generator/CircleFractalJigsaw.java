@@ -475,7 +475,10 @@ public final class CircleFractalJigsaw {
   /** Folkfirt Bark Brown (2907CA) — always the outer edge / frame on coloured sheets. */
   private static final String BARK_BROWN = "#4A3526";
 
-  /** Vivid acrylic interior colours (matches the frontend palette), high adjacent contrast. */
+  /**
+   * Vivid acrylic interior colours (matches the frontend palette), high adjacent contrast. The
+   * paints are listed in https://github.com/ketangit/fractal-forge/blob/main/COLORS.md
+   */
   private static final String[] ACRYLIC_PIECE_COLORS = {
     "#F7831A", "#2EB24A", "#2350B5", "#FFD21A", "#7B2D8E", "#1BB6C1", "#D61F3A", "#A6CE39",
     "#D43F7C", "#1487A6", "#A6477F", "#4FD1C5", "#8A2F4A", "#20308F", "#E22128"
