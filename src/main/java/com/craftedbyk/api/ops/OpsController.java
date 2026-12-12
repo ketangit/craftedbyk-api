@@ -1,6 +1,7 @@
 package com.craftedbyk.api.ops;
 
 import com.craftedbyk.api.puzzle.api.PuzzleRequest;
+import com.craftedbyk.api.puzzle.generator.CircleFractalJigsaw;
 import com.craftedbyk.api.puzzle.generator.PanelShape;
 import com.craftedbyk.api.puzzle.generator.PuzzleSpec;
 import com.craftedbyk.api.puzzle.generator.TileShape;
@@ -151,7 +152,10 @@ public class OpsController {
         .body(new OpsRef(refId, props.refBaseUrl() + refId, Params.of(spec)));
   }
 
-  /** Piece and frame paths for the operator preview. Customers get only the watermarked PNG. */
+  /**
+   * Piece and frame paths for the operator preview, with the colors (the palette is only in the
+   * API). Customers get only the watermarked PNG.
+   */
   public record OpsGeometry(
       String refId,
       String refUrl,
@@ -159,7 +163,9 @@ public class OpsController {
       double heightMm,
       int pieceCount,
       List<String> piecePaths,
-      String framePath) {}
+      List<String> pieceColors,
+      String framePath,
+      String frameColor) {}
 
   @PostMapping("/puzzle/geometry")
   public ResponseEntity<OpsGeometry> geometry(@Valid @RequestBody PuzzleRequest request) {
@@ -179,7 +185,9 @@ public class OpsController {
                 spec.heightMm(),
                 puzzle.jigsaw().npieces(),
                 puzzle.piecePaths(),
-                puzzle.framePath()));
+                puzzle.pieceColors(),
+                puzzle.framePath(),
+                CircleFractalJigsaw.BARK_BROWN));
   }
 
   /** One LightBurn-ready SVG: bottom part (outline, QR code, K mark, wordmark) and the puzzle. */

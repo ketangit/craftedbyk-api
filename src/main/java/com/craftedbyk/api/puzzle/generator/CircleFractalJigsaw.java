@@ -472,12 +472,15 @@ public final class CircleFractalJigsaw {
     return data.toString();
   }
 
-  /** Folkfirt Bark Brown (2907CA) — always the outer edge / frame on coloured sheets. */
-  private static final String BARK_BROWN = "#4A3526";
+  /**
+   * FolkArt Bark Brown (2907CA) — always the outer edge / frame on coloured sheets. The only copy
+   * of this value: the preview PNG and the operator API use this constant.
+   */
+  public static final String BARK_BROWN = "#4A3526";
 
   /**
-   * Vivid acrylic interior colours (matches the frontend palette), high adjacent contrast. The
-   * paints are listed in https://github.com/ketangit/fractal-forge/blob/main/COLORS.md
+   * Vivid acrylic interior colours, high adjacent contrast. The only copy of the palette: the
+   * website gets the piece colours from the API. The paints are listed in docs/COLORS.md
    */
   private static final String[] ACRYLIC_PIECE_COLORS = {
     "#F7831A", "#2EB24A", "#2350B5", "#FFD21A", "#7B2D8E", "#1BB6C1", "#D61F3A", "#A6CE39",
@@ -492,8 +495,8 @@ public final class CircleFractalJigsaw {
   /**
    * Assigns a bright colour to every piece so that adjacent pieces (those that share a boundary
    * vertex) never share a colour — a greedy map-colouring over the piece adjacency graph, biased
-   * toward the least-used colour. Mirrors the frontend's {@code assignPieceColors} exactly, so the
-   * downloaded solution sheet matches the on-screen preview.
+   * toward the least-used colour. The coloured export, the preview PNG and the {@code /ops} preview
+   * ({@link #pieceColors}) all use this one assignment.
    */
   private List<String> assignPieceColors(double frame, double rad) {
     int n = pieces.size();
@@ -555,6 +558,14 @@ public final class CircleFractalJigsaw {
       out.add(ACRYLIC_PIECE_COLORS[colorIdx[i]]);
     }
     return out;
+  }
+
+  /**
+   * The colour of each piece, in the order of {@link #multipaths} (all pieces, also those that a
+   * circular panel trims away). The same colours as {@link #exportSvgColored}.
+   */
+  public List<String> pieceColors(double frame, double rad) {
+    return assignPieceColors(frame, rad);
   }
 
   /** Frame path drawn as a Bark Brown edge (for the coloured solution sheet). */
