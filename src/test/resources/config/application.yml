@@ -1,6 +1,14 @@
-# Tests only (loaded after the main application.yml). The ref ID key is a PUBLIC test value: the
-# base64 of the ASCII text "craftedbyk-local-test-refid-key!". Never a real key here.
+# Tests only (loaded after the main application.yml). All values here are PUBLIC test values; never
+# a real key or secret.
+# - refid key: the base64 of the ASCII text "craftedbyk-local-test-refid-key!".
+# - ops session key: the base64 of the ASCII text "craftedbyk-local-test-ops-key-32".
 app:
   refid:
     keys:
       "[1]": Y3JhZnRlZGJ5ay1sb2NhbC10ZXN0LXJlZmlkLWtleSE=
+  ops:
+    google-client-id: test-client.apps.googleusercontent.com
+    google-client-secret: public-test-client-secret
+    # Public test value (see the top of this file). Gitleaks would flag the shape, so the line is marked.
+    session-key: Y3JhZnRlZGJ5ay1sb2NhbC10ZXN0LW9wcy1rZXktMzI= # gitleaks:allow
+    allowed-emails: ketan@craftedbyk.com

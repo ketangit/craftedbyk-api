@@ -85,30 +85,36 @@ describe("buildUpstreamHeaders", () => {
   });
 });
 
-describe("Cloudflare Access assertion", () => {
+describe("operator cookies (PLAN.md 15.5)", () => {
   const incoming = new Headers({
     "cf-access-jwt-assertion": "access-jwt",
-    cookie: "CF_Authorization=access-jwt; __Host-XSRF-TOKEN=t1",
+    cookie: "CF_Authorization=a; __Host-ck_ops=s1; __Host-ck_ops_login=l1; __Host-XSRF-TOKEN=t1",
   });
 
-  it("goes upstream only for the operator paths", () => {
-    expect(buildUpstreamHeaders(incoming, "id", "/api/ops/puzzle.svg").get("cf-access-jwt-assertion")).toBe(
-      "access-jwt",
-    );
-    expect(buildUpstreamHeaders(incoming, "id", "/api/ops/orders/abc").get("cf-access-jwt-assertion")).toBe(
-      "access-jwt",
+  it("go upstream only for /api/ops/*", () => {
+    expect(buildUpstreamHeaders(incoming, "id", "/api/ops/me").get("cookie")).toBe(
+      "__Host-ck_ops=s1; __Host-ck_ops_login=l1; __Host-XSRF-TOKEN=t1",
     );
   });
 
-  it.each(["/api/orders", "/api/puzzle/generate", "/api/opsx/orders/abc", "/api/ops", ""])(
-    "is removed on %s",
-    (path) => {
-      expect(buildUpstreamHeaders(incoming, "id", path).has("cf-access-jwt-assertion")).toBe(false);
-    },
-  );
+  it.each(["/api/orders", "/api/puzzle/generate", "/api/opsx/me", "/api/ops", ""])("are removed on %s", (path) => {
+    expect(buildUpstreamHeaders(incoming, "id", path).get("cookie")).toBe("__Host-XSRF-TOKEN=t1");
+  });
 
-  it("never forwards the CF_Authorization cookie", () => {
-    expect(buildUpstreamHeaders(incoming, "id", "/api/ops/puzzle.svg").get("cookie")).toBe("__Host-XSRF-TOKEN=t1");
+  it("the Cloudflare Access header no longer goes upstream", () => {
+    expect(buildUpstreamHeaders(incoming, "id", "/api/ops/me").has("cf-access-jwt-assertion")).toBe(false);
+  });
+
+  it.each([
+    ["__Host-ck_ops=s; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=3600", "/api/ops/callback", true],
+    ["__Host-ck_ops_login=l; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600", "/api/ops/login", true],
+    ["__Host-ck_ops=; Path=/; Secure; HttpOnly; Max-Age=0", "/api/ops/logout", true],
+    ["__Host-ck_ops=s; Path=/; Secure; SameSite=Strict", "/api/ops/callback", false], // not HttpOnly
+    ["__Host-ck_ops_login=l; Path=/; Secure; SameSite=Lax", "/api/ops/login", false], // not HttpOnly
+    ["__Host-ck_ops=s; Path=/; Secure; HttpOnly; Domain=craftedbyk.com", "/api/ops/callback", false],
+    ["__Host-ck_ops=s; Path=/; Secure; HttpOnly", "/api/orders", false], // only from /api/ops/*
+  ])("Set-Cookie %s on %s: %s", (cookie, path, expected) => {
+    expect(allowedSetCookie(cookie, path).allowed).toBe(expected);
   });
 });
 

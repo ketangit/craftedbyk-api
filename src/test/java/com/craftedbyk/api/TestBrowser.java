@@ -29,7 +29,9 @@ public final class TestBrowser {
   public static final String SESSION = "__Host-ck_session";
   public static final String XSRF = "__Host-XSRF-TOKEN";
   public static final String TURNSTILE_OK = "turnstile-test-token";
-  private static final Set<String> ALLOWED_COOKIES = Set.of(SESSION, XSRF);
+  public static final String OPS_SESSION = "__Host-ck_ops";
+  public static final String OPS_LOGIN = "__Host-ck_ops_login";
+  private static final Set<String> ALLOWED_COOKIES = Set.of(SESSION, XSRF, OPS_SESSION, OPS_LOGIN);
   private static final AtomicInteger NEXT_IP = new AtomicInteger(1);
 
   private final MockMvc mvc;
@@ -48,7 +50,7 @@ public final class TestBrowser {
     this.ip = "2001:db8::" + Integer.toHexString(NEXT_IP.getAndIncrement());
   }
 
-  /** Fails the test if any response sets a cookie other than the two allowed names. */
+  /** Fails the test if any response sets a cookie other than the allowed names. */
   public static ResultHandler onlyAllowedCookies() {
     return result -> {
       for (String header : result.getResponse().getHeaders("Set-Cookie")) {

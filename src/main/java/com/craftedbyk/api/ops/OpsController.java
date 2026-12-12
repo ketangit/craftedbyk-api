@@ -29,8 +29,9 @@ import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Laser-operator endpoints. {@link OpsAccess} protects them (Cloudflare Access). The operator
- * enters an order number and gets one LightBurn-ready SVG for each puzzle ({@link OpsSvgRenderer}).
+ * Laser-operator endpoints. {@link OpsAccess} protects them (Google sign-in, {@link
+ * OpsLoginController}). The operator enters an order number and gets one LightBurn-ready SVG for
+ * each puzzle ({@link OpsSvgRenderer}).
  */
 @RestController
 @RequestMapping("/api/ops")

@@ -60,13 +60,18 @@ app:
     heavy-per-minute: 30
     general-per-minute: 120
     max-tracked-clients: 10000
-  # Laser-operator endpoints /api/ops/** (Cloudflare Access). Both values are public identifiers,
-  # set on Cloud Run by design-spec/infra. Empty values keep the endpoints closed (fail closed).
+  # Laser-operator endpoints /api/ops/**. Cloud Run sets the values from design-spec/infra.
   ops:
-    access-team-domain: ${APP_OPS_ACCESS_TEAM_DOMAIN:}
-    access-aud: ${APP_OPS_ACCESS_AUD:}
     allow-unauthenticated: false
     ref-base-url: https://craftedbyk.com/ref?
+    # Operator sign-in with Google (PLAN.md 15.5). If a value is missing, /api/ops/** stays closed.
+    google-client-id: ${APP_OPS_GOOGLE_CLIENT_ID:}
+    google-client-secret: ${APP_OPS_GOOGLE_CLIENT_SECRET:}
+    session-key: ${APP_OPS_SESSION_KEY:}
+    allowed-emails: ${APP_OPS_ALLOWED_EMAILS:}
+    hosted-domain: craftedbyk.com
+    session-ttl: 1h
+    callback-url: https://craftedbyk.com/api/ops/callback
   # Ref ID format v2 keys (base64, 256 bits). Cloud Run sets REFID_KEY_1 from Secret Manager
   # refid-key:1. A new key gets the next number; never remove one. Without a key the API does not start.
   refid:

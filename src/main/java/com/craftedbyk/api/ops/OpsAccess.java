@@ -1,47 +1,39 @@
 package com.craftedbyk.api.ops;
 
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
-import java.util.List;
+import java.time.Clock;
+import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
-import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.authorization.AuthorizationManager;
 import org.springframework.security.authorization.AuthorizationResult;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
-import org.springframework.security.oauth2.core.OAuth2TokenValidator;
-import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
-import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.jwt.JwtClaimValidator;
-import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.jwt.JwtException;
-import org.springframework.security.oauth2.jwt.JwtValidators;
-import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 
 /**
- * Grants {@code /api/ops/**} only with a valid Cloudflare Access JWT in {@code
- * Cf-Access-Jwt-Assertion}: RS256 signature from the team's JWKS, the team issuer, the application
- * AUD tag, not expired, and an email claim. Cloudflare Access already blocks the request at the
- * edge; this check makes sure that the API does not trust the network path alone. Fails closed: no
- * configuration means no access.
+ * Grants {@code /api/ops/**} only with a valid operator session cookie (PLAN.md 15.5): a correct
+ * signature, not expired, and an email that is still on the allowlist. Fails closed: without the
+ * complete sign-in configuration, no request gets access.
  */
 public final class OpsAccess implements AuthorizationManager<RequestAuthorizationContext> {
 
-  public static final String ASSERTION_HEADER = "Cf-Access-Jwt-Assertion";
+  public static final String SESSION_COOKIE = "__Host-ck_ops";
+  public static final String LOGIN_COOKIE = "__Host-ck_ops_login";
+  static final String SESSION_ATTRIBUTE = OpsAccess.class.getName() + ".session";
 
   private static final Logger log = LoggerFactory.getLogger(OpsAccess.class);
-  private static final Pattern TEAM_DOMAIN =
-      Pattern.compile("^[a-z0-9-]+\\.cloudflareaccess\\.com$");
-  private static final Pattern AUD = Pattern.compile("^[0-9a-f]{64}$");
 
-  private final JwtDecoder decoder; // null: deny everything
+  private final OpsSession sessions; // null: closed
+  private final Set<String> allowedEmails;
   private final boolean allowUnauthenticated;
 
-  OpsAccess(JwtDecoder decoder, boolean allowUnauthenticated) {
-    this.decoder = decoder;
+  OpsAccess(OpsSession sessions, Set<String> allowedEmails, boolean allowUnauthenticated) {
+    this.sessions = sessions;
+    this.allowedEmails = Set.copyOf(allowedEmails);
     this.allowUnauthenticated = allowUnauthenticated;
   }
 
@@ -49,56 +41,63 @@ public final class OpsAccess implements AuthorizationManager<RequestAuthorizatio
    * Builds the check from the properties. {@code localProfile} must be true for {@code
    * allowUnauthenticated}; if not, start-up fails so a production misconfiguration is loud.
    */
-  public static OpsAccess create(OpsProperties props, boolean localProfile) {
+  public static OpsAccess create(OpsProperties props, boolean localProfile, Clock clock) {
     if (props.allowUnauthenticated()) {
       if (!localProfile) {
         throw new IllegalStateException(
             "app.ops.allow-unauthenticated is permitted only with the local profile");
       }
-      log.warn("Ops endpoints are open without Cloudflare Access (local profile)");
-      return new OpsAccess(null, true);
+      log.warn("Ops endpoints are open without sign-in (local profile)");
+      return new OpsAccess(null, Set.of(), true);
     }
-    String team = props.accessTeamDomain();
-    String aud = props.accessAud();
-    if (!TEAM_DOMAIN.matcher(team).matches() || !AUD.matcher(aud).matches()) {
-      log.info("Ops endpoints are closed: Cloudflare Access is not configured");
-      return new OpsAccess(null, false);
+    if (!props.signInConfigured()) {
+      log.info("Ops endpoints are closed: the operator sign-in is not configured");
+      return new OpsAccess(null, Set.of(), false);
     }
-    NimbusJwtDecoder decoder =
-        NimbusJwtDecoder.withJwkSetUri("https://" + team + "/cdn-cgi/access/certs")
-            .jwsAlgorithm(SignatureAlgorithm.RS256)
-            .validateType(false)
-            .build();
-    decoder.setJwtValidator(validator("https://" + team, aud));
-    return new OpsAccess(decoder, false);
+    return new OpsAccess(
+        new OpsSession(props.sessionKeyBytes(), props.sessionTtl(), clock),
+        Set.copyOf(props.allowedEmails()),
+        false);
   }
 
-  /** Issuer, audience, time and email checks. Package-private for the tests. */
-  static OAuth2TokenValidator<Jwt> validator(String issuer, String aud) {
-    return new DelegatingOAuth2TokenValidator<>(
-        JwtValidators.createDefaultWithIssuer(issuer),
-        new JwtClaimValidator<List<String>>("aud", a -> a != null && a.contains(aud)),
-        new JwtClaimValidator<String>("email", e -> e != null && !e.isBlank()));
+  boolean signInAvailable() {
+    return sessions != null;
+  }
+
+  boolean openWithoutSignIn() {
+    return allowUnauthenticated;
+  }
+
+  OpsSession sessions() {
+    return sessions;
+  }
+
+  boolean allowed(String email) {
+    return email != null && allowedEmails.contains(email);
+  }
+
+  /** The verified session of this request, if it has one. */
+  Optional<OpsSession.Session> session(HttpServletRequest request) {
+    if (sessions == null || request.getCookies() == null) {
+      return Optional.empty();
+    }
+    for (Cookie c : request.getCookies()) {
+      if (SESSION_COOKIE.equals(c.getName())) {
+        return sessions.verify(c.getValue()).filter(s -> allowed(s.email()));
+      }
+    }
+    return Optional.empty();
   }
 
   @Override
   public AuthorizationResult authorize(
       Supplier<? extends Authentication> authentication, RequestAuthorizationContext context) {
-    HttpServletRequest request = context.getRequest();
     if (allowUnauthenticated) {
       return new AuthorizationDecision(true);
     }
-    String token = request.getHeader(ASSERTION_HEADER);
-    if (decoder == null || token == null || token.isBlank()) {
-      return new AuthorizationDecision(false);
-    }
-    try {
-      decoder.decode(token);
-      return new AuthorizationDecision(true);
-    } catch (JwtException e) {
-      // Never log the token. The reason is enough to find a configuration error.
-      log.warn("Ops access denied: {}", e.getClass().getSimpleName());
-      return new AuthorizationDecision(false);
-    }
+    HttpServletRequest request = context.getRequest();
+    Optional<OpsSession.Session> session = session(request);
+    session.ifPresent(s -> request.setAttribute(SESSION_ATTRIBUTE, s));
+    return new AuthorizationDecision(session.isPresent());
   }
 }

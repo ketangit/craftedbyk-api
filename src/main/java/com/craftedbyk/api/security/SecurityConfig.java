@@ -41,8 +41,8 @@ import org.springframework.web.filter.CorsFilter;
  *       on every non-GET request.
  *   <li>CORS with an exact origin regex; credentials only for the configured origins (sec 5.1).
  *   <li>Endpoints follow the sec 3.2 table (Milestone 1: no checkout or webhook); everything else
- *       is denied. The laser-operator endpoints {@code /api/ops/**} need a Cloudflare Access JWT
- *       ({@link OpsAccess}).
+ *       is denied. The laser-operator endpoints {@code /api/ops/**} need an operator session
+ *       ({@link OpsAccess}); without one they answer 401 {@code ops_sign_in}.
  *   <li>Filter order: CORS, CSRF, session cookie, rate limit, Turnstile. The custom filters are
  *       constructed here, not declared as beans, so the servlet container doesn't register them a
  *       second time.
@@ -148,9 +148,16 @@ public class SecurityConfig {
                 .permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/puzzle/preview/*", "/api/puzzle/ref/*")
                 .permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/ops/orders/*", "/api/ops/ref/*")
+                .requestMatchers(HttpMethod.GET, "/api/ops/login", "/api/ops/callback")
+                .permitAll()
+                .requestMatchers(
+                    HttpMethod.GET, "/api/ops/orders/*", "/api/ops/ref/*", "/api/ops/me")
                 .access(opsAccess)
-                .requestMatchers(HttpMethod.POST, "/api/ops/puzzle.svg", "/api/ops/puzzle/geometry")
+                .requestMatchers(
+                    HttpMethod.POST,
+                    "/api/ops/puzzle.svg",
+                    "/api/ops/puzzle/geometry",
+                    "/api/ops/logout")
                 .access(opsAccess)
                 .requestMatchers(HttpMethod.GET, "/api/actuator/health", "/api/actuator/health/**")
                 .permitAll()
@@ -159,7 +166,15 @@ public class SecurityConfig {
                 .anyRequest()
                 .denyAll())
         .exceptionHandling(e ->
-            e.authenticationEntryPoint((req, res, ex) -> JsonErrors.write(res, 403, "forbidden"))
+            e.authenticationEntryPoint(
+                    (req, res, ex) -> {
+                      // Operator endpoints without a valid session: the /ops page shows "Sign in".
+                      if (req.getRequestURI().startsWith("/api/ops/")) {
+                        JsonErrors.write(res, 401, "ops_sign_in");
+                      } else {
+                        JsonErrors.write(res, 403, "forbidden");
+                      }
+                    })
                 .accessDeniedHandler((req, res, ex) ->
                     JsonErrors.write(res, 403, ex instanceof CsrfException ? "csrf" : "forbidden")))
         .addFilterBefore(new SecurityHeadersFilter(), CorsFilter.class)

@@ -7,7 +7,7 @@ app:
   turnstile:
     secret-key: 1x0000000000000000000000000000000AA
     expected-hostname-regex: '.*'
-  # Ops endpoints without Cloudflare Access. Permitted only with this profile (OpsAccess.create).
+  # Ops endpoints without the operator sign-in. Permitted only with this profile (OpsAccess.create).
   ops:
     allow-unauthenticated: true
   # Ref ID key for local development and tests only: a PUBLIC test value (the base64 of the
