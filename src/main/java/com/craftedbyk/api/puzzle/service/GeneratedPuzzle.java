@@ -29,6 +29,11 @@ public record GeneratedPuzzle(
     return jigsaw.multipaths(spec.frame, spec.tileRadius, spec.shape);
   }
 
+  /** The colour of each piece, in the order of {@link #piecePaths}. */
+  public List<String> pieceColors() {
+    return jigsaw.pieceColors(spec.frame, spec.tileRadius);
+  }
+
   public String framePath() {
     return jigsaw.createFrame(
         spec.frame, spec.tileRadius, spec.frameCorner, spec.panelShape, spec.panelDiameter);

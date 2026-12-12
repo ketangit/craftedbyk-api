@@ -1,5 +1,6 @@
 package com.craftedbyk.api.puzzle.preview;
 
+import com.craftedbyk.api.puzzle.generator.CircleFractalJigsaw;
 import com.craftedbyk.api.puzzle.service.GeneratedPuzzle;
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -32,7 +33,7 @@ public final class PreviewRenderer {
   /** The only widths: 480 for shop cards, 1200 for the full view. */
   public static final Set<Integer> WIDTHS = Set.of(480, 1200);
 
-  static final Color BARK_BROWN = new Color(0x4A, 0x35, 0x26);
+  static final Color BARK_BROWN = Color.decode(CircleFractalJigsaw.BARK_BROWN);
 
   private static final Pattern VIEW_BOX = Pattern.compile("viewBox=\"([^\"]+)\"");
   private static final Pattern PATH =

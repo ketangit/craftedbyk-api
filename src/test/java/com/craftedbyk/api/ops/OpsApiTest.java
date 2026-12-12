@@ -3,6 +3,7 @@ package com.craftedbyk.api.ops;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -287,6 +288,9 @@ class OpsApiTest extends ApiTestBase {
         .andExpect(jsonPath("$.refId").value(refId))
         .andExpect(jsonPath("$.refUrl").value("https://craftedbyk.com/ref?" + refId))
         .andExpect(jsonPath("$.piecePaths", hasSize(5)))
+        .andExpect(jsonPath("$.pieceColors", hasSize(5)))
+        .andExpect(jsonPath("$.pieceColors[0]", matchesPattern("^#[0-9A-F]{6}$")))
+        .andExpect(jsonPath("$.frameColor").value("#4A3526"))
         .andExpect(jsonPath("$.framePath").isString());
   }
 

@@ -1,8 +1,8 @@
 # Acrylic colors
 
-The paints for the puzzle pieces. `CircleFractalJigsaw` (`BARK_BROWN`, `ACRYLIC_PIECE_COLORS`) and `craftedbyk-web/lib/palette.ts` stand for these paints.
+The paints for the puzzle pieces. `CircleFractalJigsaw` (`BARK_BROWN`, `ACRYLIC_PIECE_COLORS`) stands for these paints. It is the only copy of the palette: the website gets the colors from the API.
 
-Each hex value is the palette value in the code (`BARK_BROWN` and `ACRYLIC_PIECE_COLORS`, the same in both files). It is the screen color of the preview, not a measured paint color. If you change a value, change it in both files and here. Michaels availability checked 2026-12-12.
+Each hex value is the palette value in the code (`BARK_BROWN` and `ACRYLIC_PIECE_COLORS` in `CircleFractalJigsaw`). It is the screen color of the preview, not a measured paint color. If you change a value, change it in `CircleFractalJigsaw` and here. Michaels availability checked 2026-12-12.
 
 ## Outer edge
 - FolkArt - Bark Brown (2907CA) - `#4A3526` - [Michaels: Multi-Surface Satin 2oz](https://www.michaels.com/product/folkart-multisurface-satin-acrylic-paint-2oz-10548578)
