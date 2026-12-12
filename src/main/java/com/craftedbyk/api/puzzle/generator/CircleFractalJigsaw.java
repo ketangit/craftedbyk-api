@@ -477,7 +477,7 @@ public final class CircleFractalJigsaw {
 
   /**
    * Vivid acrylic interior colours (matches the frontend palette), high adjacent contrast. The
-   * paints are listed in https://github.com/ketangit/fractal-forge/blob/main/COLORS.md
+   * paints are listed in docs/COLORS.md
    */
   private static final String[] ACRYLIC_PIECE_COLORS = {
     "#F7831A", "#2EB24A", "#2350B5", "#FFD21A", "#7B2D8E", "#1BB6C1", "#D61F3A", "#A6CE39",

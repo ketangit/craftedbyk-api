@@ -42,7 +42,7 @@ The `local` profile adds `http://localhost:3000` to CORS, uses the Turnstile tes
 - **SVG output:** the generator makes the same SVG as the original JavaScript generator. It uses `StrictMath`. Do not change `StrictMath` to `Math`. The tests with `src/test/resources/golden-*.svg` must pass.
 - Only the `COLORED` export has colors. It has exactly one `fill="#rrggbb"` for each piece. The cut-file exports use black lines of width `0.1`. `OpsSvgRenderer` reads the piece fills from the `COLORED` output, so keep this rule.
 - `CircleFractalJigsaw.assignPieceColors` and `craftedbyk-web/lib/palette.ts` must use the same palette and the same color rule.
-- The palette stands for real acrylic paints. The paint list (brand, color name and code; Bark Brown for the outer edge, 15 colors for the pieces) is in [fractal-forge `COLORS.md`](https://github.com/ketangit/fractal-forge/blob/main/COLORS.md). If you change a palette color, check it against that list.
+- The palette stands for real acrylic paints. The paint list (brand, color name and code; Bark Brown for the outer edge, 15 colors for the pieces) is in [`docs/COLORS.md`](docs/COLORS.md). If you change a palette color, check it against that list.
 - Do not change the original `createFrame` and `exportSvg*` methods. Panel shapes are overloads.
 - Spotless must pass.
 - Both stages of the `Dockerfile` use Java 25. Do not accept a Dependabot change to a different Temurin version.
