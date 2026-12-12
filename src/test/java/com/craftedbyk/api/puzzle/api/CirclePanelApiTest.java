@@ -1,17 +1,20 @@
 package com.craftedbyk.api.puzzle.api;
 
-import static org.hamcrest.Matchers.greaterThan;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.craftedbyk.api.ApiTestBase;
 import com.craftedbyk.api.TestBrowser;
+import com.craftedbyk.api.puzzle.preset.Difficulty;
+import com.craftedbyk.api.puzzle.preset.PuzzlePreset;
+import com.craftedbyk.api.puzzle.service.GeneratedPuzzle;
+import com.craftedbyk.api.puzzle.service.PuzzleService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 
-/** API tests for the circular ("coaster") panel option. */
+/** API tests for the coaster preset (a round panel, sold as a set of 2). */
 class CirclePanelApiTest extends ApiTestBase {
   private TestBrowser mvc;
 
@@ -20,36 +23,58 @@ class CirclePanelApiTest extends ApiTestBase {
     mvc = browser();
   }
 
-  private static final String CIRCLE =
+  private static final String COASTER =
       """
-      {"seed":42,"nonDeterministic":false,"ncols":8,"nrows":8,
-       "tileRadius":6.0,"frame":6.0,"frameCorner":4.0,
-       "minPieceSize":4,"maxPieceSize":12,"shape":"CIRCULAR",
-       "panelShape":"CIRCLE","panelDiameter":110.0}
+      {"shape":"COASTER","seed":42,"nonDeterministic":false}
       """;
 
   @Test
-  void circlePanelReportsDiameterAsCanvasSize() throws Exception {
+  void coasterIsAnExpertSetOfTwoAt120mm() throws Exception {
     mvc.perform(
-            post("/api/puzzle/generate").contentType(MediaType.APPLICATION_JSON).content(CIRCLE))
+            post("/api/puzzle/generate").contentType(MediaType.APPLICATION_JSON).content(COASTER))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.widthMm").value(110.0))
-        .andExpect(jsonPath("$.heightMm").value(110.0))
-        .andExpect(jsonPath("$.priceCentsByMaterial.BIRCH_PLY").value(greaterThan(0)));
+        .andExpect(jsonPath("$.shape").value("COASTER"))
+        .andExpect(jsonPath("$.size").doesNotExist())
+        .andExpect(jsonPath("$.difficulty").value("EXPERT"))
+        .andExpect(jsonPath("$.widthMm").value(120.0))
+        .andExpect(jsonPath("$.heightMm").value(120.0))
+        .andExpect(jsonPath("$.unitsPerItem").value(2))
+        .andExpect(jsonPath("$.priceCentsByMaterial.BIRCH_PLY_COLORED").value(1800))
+        .andExpect(jsonPath("$.priceCentsByMaterial.BIRCH_PLY").value(1100));
   }
 
   @Test
-  void omittedPanelDefaultsToSquare() throws Exception {
-    String square =
-        """
-        {"seed":42,"nonDeterministic":false,"ncols":8,"nrows":8,
-         "tileRadius":6.0,"frame":6.0,"frameCorner":4.0,
-         "minPieceSize":4,"maxPieceSize":12,"shape":"CIRCULAR"}
-        """;
+  void coasterPieceCountIsTheCountAfterTheTrimToTheDisc() throws Exception {
+    GeneratedPuzzle puzzle =
+        new PuzzleService().generate(PuzzlePreset.COASTER.spec(Difficulty.EXPERT, 42, false));
     mvc.perform(
-            post("/api/puzzle/generate").contentType(MediaType.APPLICATION_JSON).content(square))
+            post("/api/puzzle/generate").contentType(MediaType.APPLICATION_JSON).content(COASTER))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.widthMm").value(108.0))
-        .andExpect(jsonPath("$.heightMm").value(108.0));
+        .andExpect(jsonPath("$.pieceCount").value(puzzle.pieceCount()));
+  }
+
+  @Test
+  void coasterHasOnlyExpert() throws Exception {
+    mvc.perform(
+            post("/api/puzzle/generate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(COASTER.replace("{", "{\"difficulty\":\"EASY\",")))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("difficulty_not_available"));
+    mvc.perform(
+            post("/api/puzzle/generate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(COASTER.replace("{", "{\"difficulty\":\"EXPERT\",")))
+        .andExpect(status().isOk());
+  }
+
+  @Test
+  void coasterHasNoSize() throws Exception {
+    mvc.perform(
+            post("/api/puzzle/generate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(COASTER.replace("{", "{\"size\":\"LARGE\",")))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("unknown_preset"));
   }
 }

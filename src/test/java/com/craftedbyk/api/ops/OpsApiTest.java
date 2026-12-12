@@ -352,9 +352,8 @@ class OpsApiTest extends ApiTestBase {
             put("/api/cart/items")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
-                    "{\"customSpec\":"
-                        + SPEC.replace("\"frame\":6.0", "\"frame\":6.0,\"panelShape\":\"CIRCLE\"")
-                        + ",\"material\":\"WALNUT\",\"quantity\":2}"))
+                    "{\"customPuzzle\":{\"shape\":\"COASTER\",\"seed\":42},"
+                        + "\"material\":\"BIRCH_PLY\",\"quantity\":2}"))
         .andExpect(status().isOk());
     shopper
         .perform(
@@ -392,9 +391,14 @@ class OpsApiTest extends ApiTestBase {
             .andExpect(jsonPath("$.addressLine").doesNotExist())
             .andExpect(jsonPath("$.items", hasSize(2)))
             .andExpect(jsonPath("$.items[0].quantity").value(2))
-            .andExpect(jsonPath("$.items[0].material").value("WALNUT"))
+            .andExpect(jsonPath("$.items[0].material").value("BIRCH_PLY"))
+            .andExpect(jsonPath("$.items[0].unitsPerItem").value(2))
+            .andExpect(jsonPath("$.items[0].name", startsWith("Coaster set of 2, 120mm round")))
             .andExpect(jsonPath("$.items[0].params.panelShape").value("CIRCLE"))
-            .andExpect(jsonPath("$.items[0].params.panelDiameter").value(110.0))
+            .andExpect(jsonPath("$.items[0].params.panelDiameter").value(120.0))
+            .andExpect(jsonPath("$.items[0].params.minPieceSize").value(2))
+            .andExpect(jsonPath("$.items[0].params.maxPieceSize").value(6))
+            .andExpect(jsonPath("$.items[1].unitsPerItem").value(1))
             .andExpect(jsonPath("$.items[1].params.shape").exists())
             .andExpect(jsonPath("$.items[0].refUrl", startsWith("https://craftedbyk.com/ref?")))
             .andExpect(jsonPath("$.items[1].refUrl", containsString("ref?")))

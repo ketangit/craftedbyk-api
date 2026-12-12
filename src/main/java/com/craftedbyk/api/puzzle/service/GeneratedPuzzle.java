@@ -25,6 +25,15 @@ public record GeneratedPuzzle(
         spec.panelDiameter);
   }
 
+  /**
+   * The number of pieces that the laser cuts. For a round panel it counts the pieces after the trim
+   * to the disc, so use it (not {@code jigsaw().npieces()}) for every count that a person sees.
+   */
+  public int pieceCount() {
+    return jigsaw.pieceCount(
+        spec.frame, spec.tileRadius, spec.shape, spec.panelShape, spec.panelDiameter);
+  }
+
   public List<String> piecePaths() {
     return jigsaw.multipaths(spec.frame, spec.tileRadius, spec.shape);
   }

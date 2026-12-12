@@ -1,30 +1,41 @@
 package com.craftedbyk.api.puzzle.service;
 
-import com.craftedbyk.api.puzzle.generator.PuzzleSpec;
+import com.craftedbyk.api.puzzle.preset.Difficulty;
+import com.craftedbyk.api.puzzle.preset.PuzzlePreset;
 import com.craftedbyk.api.shop.Material;
 import java.util.EnumMap;
 import java.util.Map;
 import org.springframework.stereotype.Service;
 
-/** Server-side pricing for custom puzzles (cents, USD). */
+/**
+ * Fixed prices for custom puzzles (cents, USD), PLAN.md section 8.19. The price depends only on the
+ * preset, the difficulty and the material, so it does not change when the customer shuffles the
+ * pattern:
+ *
+ * <ul>
+ *   <li>the base price of the preset is for colored pieces at the easiest level;
+ *   <li>Hard adds 3 USD and Expert adds 7 USD (a preset with one level has no step);
+ *   <li>natural (unpainted) pieces cost 7 USD less.
+ * </ul>
+ */
 @Service
 public class PricingService {
 
-  private static final long BASE_CENTS = 1200; // setup / handling
-  private static final long PER_PIECE_CENTS = 35; // cutting complexity
-  private static final double PER_CM2_CENTS = 5.0; // material area
+  static final long NATURAL_DISCOUNT_CENTS = 700;
 
-  public long priceCents(PuzzleSpec spec, int pieceCount, Material material) {
-    double areaCm2 = (spec.widthMm() / 10.0) * (spec.heightMm() / 10.0);
-    double raw = BASE_CENTS + PER_PIECE_CENTS * (long) pieceCount + PER_CM2_CENTS * areaCm2;
-    long cents = Math.round(raw * material.priceFactor());
-    return Math.max(cents, 500);
+  public long priceCents(PuzzlePreset preset, Difficulty difficulty, Material material) {
+    if (!preset.allows(difficulty)) {
+      throw new IllegalArgumentException("difficulty_not_available");
+    }
+    long step = preset.allows(Difficulty.EASY) ? difficulty.priceStepCents() : 0;
+    long discount = material == Material.BIRCH_PLY ? NATURAL_DISCOUNT_CENTS : 0;
+    return preset.basePriceCents() + step - discount;
   }
 
-  public Map<Material, Long> quoteAll(PuzzleSpec spec, int pieceCount) {
+  public Map<Material, Long> quoteAll(PuzzlePreset preset, Difficulty difficulty) {
     Map<Material, Long> quotes = new EnumMap<>(Material.class);
     for (Material m : Material.values()) {
-      quotes.put(m, priceCents(spec, pieceCount, m));
+      quotes.put(m, priceCents(preset, difficulty, m));
     }
     return quotes;
   }

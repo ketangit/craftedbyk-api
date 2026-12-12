@@ -1,12 +1,12 @@
 package com.craftedbyk.api.puzzle.api;
 
 import com.craftedbyk.api.puzzle.generator.PuzzleSpec;
+import com.craftedbyk.api.puzzle.preset.CustomPuzzleRequest;
 import com.craftedbyk.api.puzzle.ref.RefIds;
 import com.craftedbyk.api.puzzle.service.GeneratedPuzzle;
 import com.craftedbyk.api.puzzle.service.PricingService;
 import com.craftedbyk.api.puzzle.service.PuzzleService;
 import com.craftedbyk.api.shop.Material;
-import jakarta.validation.Valid;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -29,19 +29,29 @@ public class PuzzleController {
     this.refIds = refIds;
   }
 
+  /**
+   * Generates a preset puzzle. The body is a {@link CustomPuzzleRequest}; raw generator parameters
+   * are not accepted here.
+   */
   @PostMapping("/generate")
-  public PuzzleResponse generate(@Valid @RequestBody PuzzleRequest request) {
-    PuzzleSpec spec = request.toSpec();
+  public PuzzleResponse generate(@RequestBody CustomPuzzleRequest request) {
+    CustomPuzzleRequest.Choice choice = request.resolve();
+    PuzzleSpec spec = choice.spec();
     GeneratedPuzzle puzzle = puzzleService.generate(spec);
     Map<String, Long> quotes = new LinkedHashMap<>();
     pricingService
-        .quoteAll(spec, puzzle.jigsaw().npieces())
+        .quoteAll(choice.preset(), choice.difficulty())
         .forEach((Material m, Long cents) -> quotes.put(m.name(), cents));
+    CustomPuzzleRequest shown = choice.canonical(puzzle.seedUsed());
     return new PuzzleResponse(
+        shown.shape(),
+        shown.size(),
+        shown.difficulty(),
         puzzle.seedUsed(),
         spec.widthMm(),
         spec.heightMm(),
-        puzzle.jigsaw().npieces(),
+        puzzle.pieceCount(),
+        choice.preset().unitsPerItem(),
         refIds.encode(puzzle.resolvedSpec()),
         quotes);
   }

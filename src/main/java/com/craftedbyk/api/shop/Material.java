@@ -1,25 +1,21 @@
 package com.craftedbyk.api.shop;
 
-/** Available cutting materials and their price multipliers. */
+/**
+ * The materials. Both are 3 mm birch plywood. With {@code BIRCH_PLY_COLORED} the pieces are painted
+ * in the palette colors (docs/COLORS.md); with {@code BIRCH_PLY} they are not painted. The price
+ * rule is in {@code PricingService}.
+ */
 public enum Material {
-  BIRCH_PLY("Birch plywood 3mm", 1.00),
-  WALNUT("Walnut hardwood 4mm", 1.60),
-  ACRYLIC_CLEAR("Clear acrylic 3mm", 1.35),
-  ACRYLIC_BLACK("Black acrylic 3mm", 1.35);
+  BIRCH_PLY("3 mm birch plywood, natural pieces"),
+  BIRCH_PLY_COLORED("3 mm birch plywood, colored pieces");
 
   private final String label;
-  private final double priceFactor;
 
-  Material(String label, double priceFactor) {
+  Material(String label) {
     this.label = label;
-    this.priceFactor = priceFactor;
   }
 
   public String label() {
     return label;
-  }
-
-  public double priceFactor() {
-    return priceFactor;
   }
 }

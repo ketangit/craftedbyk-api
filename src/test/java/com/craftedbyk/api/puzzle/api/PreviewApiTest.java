@@ -22,10 +22,7 @@ class PreviewApiTest extends ApiTestBase {
 
   private static final String VALID =
       """
-      {"seed":42,"nonDeterministic":false,"ncols":8,"nrows":8,
-       "tileRadius":6.0,"frame":6.0,"frameCorner":4.0,
-       "minPieceSize":4,"maxPieceSize":12,"shape":"CIRCULAR",
-       "panelShape":"CIRCLE","panelDiameter":110}
+      {"shape":"COASTER","seed":42,"nonDeterministic":false}
       """;
 
   private TestBrowser mvc;
@@ -89,8 +86,8 @@ class PreviewApiTest extends ApiTestBase {
   void refInfoHasSizesButNoGeometryOrParameters() throws Exception {
     mvc.perform(get("/api/puzzle/ref/" + refId()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.widthMm").value(110.0))
-        .andExpect(jsonPath("$.heightMm").value(110.0))
+        .andExpect(jsonPath("$.widthMm").value(120.0))
+        .andExpect(jsonPath("$.heightMm").value(120.0))
         .andExpect(jsonPath("$.panelShape").value("CIRCLE"))
         .andExpect(jsonPath("$.pieceCount").isNumber())
         .andExpect(jsonPath("$.piecePaths").doesNotExist())

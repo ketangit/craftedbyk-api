@@ -22,7 +22,9 @@ public class OrderItem {
   private long unitPriceCents;
 
   @Column(length = 2000)
-  private String customSpecJson; // generator spec for custom puzzles
+  private String customSpecJson; // resolved generator spec (PuzzleRequest JSON) for custom puzzles
+
+  private int unitsPerItem; // 2 for the coaster set: the operator cuts the file two times
 
   protected OrderItem() {}
 
@@ -32,13 +34,15 @@ public class OrderItem {
       String material,
       int quantity,
       long unitPriceCents,
-      String customSpecJson) {
+      String customSpecJson,
+      int unitsPerItem) {
     this.productId = productId;
     this.name = name;
     this.material = material;
     this.quantity = quantity;
     this.unitPriceCents = unitPriceCents;
     this.customSpecJson = customSpecJson;
+    this.unitsPerItem = unitsPerItem;
   }
 
   public Long getId() {
@@ -67,5 +71,9 @@ public class OrderItem {
 
   public String getCustomSpecJson() {
     return customSpecJson;
+  }
+
+  public int getUnitsPerItem() {
+    return unitsPerItem;
   }
 }
