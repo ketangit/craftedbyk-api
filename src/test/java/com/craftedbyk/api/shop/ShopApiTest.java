@@ -46,7 +46,7 @@ class ShopApiTest extends ApiTestBase {
   @CsvSource({
     "1, SQUARE_LARGE, HARD, 240, 240",
     "2, RECTANGLE_LARGE, EASY, 290, 240",
-    "4, SQUARE_SMALL, EXPERT, 138, 138"
+    "4, SQUARE_SMALL, EXPERT, 142, 142"
   })
   void catalogProductsArePresets(
       long id, PuzzlePreset preset, Difficulty difficulty, double width, double height)

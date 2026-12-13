@@ -70,7 +70,7 @@ class PuzzleApiTest extends ApiTestBase {
             """)
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.shape").value("SQUARE"))
-        .andExpect(jsonPath("$.widthMm").value(138.0))
+        .andExpect(jsonPath("$.widthMm").value(142.0))
         .andExpect(jsonPath("$.priceCentsByMaterial.BIRCH_PLY_COLORED").value(1800));
   }
 

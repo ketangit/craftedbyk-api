@@ -10,21 +10,23 @@ import java.util.Optional;
 /**
  * The puzzles that customers can order (PLAN.md section 8.19). Each preset fixes the panel: the
  * grid, the tile size, the border, the corners and, for the coaster, the diameter. All tiles are
- * circular and all borders are 5 mm. Tiles: 8 mm on Square Small and the coaster, 10 mm on the
- * other sizes. The sizes come from the 300 x 500 mm plywood sheet: each size is the largest grid
- * that puts the same number of puzzles (bottom part and top part) on a sheet.
+ * circular and all borders are 5 mm. Square Small (142 mm) and Square Medium (168 mm) keep their
+ * earlier sizes: their 16 x 16 tiles are 8.25 mm and 9.875 mm, so that the tiles fill the space
+ * inside the border exactly. The other squares and rectangles have 10 mm tiles and the coaster has
+ * 8 mm tiles; each of these sizes is the largest grid that puts the same number of puzzles (bottom
+ * part and top part) on a 300 x 500 mm sheet.
  *
  * <p>The tile ranges (minimum and maximum tiles in one piece) were measured with 200 seeds for each
  * size, to keep the piece counts of the earlier presets. The comments give the median piece count.
  */
 public enum PuzzlePreset {
-  /** 138 x 138 mm (16 x 16 tiles of 8 mm), 3 puzzles a sheet. About 7 / 13 / 24 pieces. */
-  SQUARE_SMALL(Shape.SQUARE, Size.SMALL, 16, 16, 4, 1800, 1, r(15, 34), r(9, 20), r(5, 12)),
+  /** 142 x 142 mm (16 x 16 tiles of 8.25 mm), 3 puzzles a sheet. About 7 / 13 / 24 pieces. */
+  SQUARE_SMALL(Shape.SQUARE, Size.SMALL, 16, 16, 4.125, 1800, 1, r(15, 34), r(9, 20), r(5, 12)),
   /**
-   * 160 x 160 mm (15 x 15 tiles of 10 mm), 1 puzzle a sheet, with a 128 mm strip for coasters.
+   * 168 x 168 mm (16 x 16 tiles of 9.875 mm), 1 puzzle a sheet, with a 120 mm strip for coasters.
    * About 10 / 22 / 41 pieces.
    */
-  SQUARE_MEDIUM(Shape.SQUARE, Size.MEDIUM, 15, 15, 5, 2500, 1, r(10, 23), r(5, 11), r(3, 6)),
+  SQUARE_MEDIUM(Shape.SQUARE, Size.MEDIUM, 16, 16, 4.9375, 2500, 1, r(11, 26), r(6, 12), r(3, 8)),
   /** 240 x 240 mm (23 x 23 tiles of 10 mm), 1 puzzle a sheet. About 18 / 36 / 64 pieces. */
   SQUARE_LARGE(Shape.SQUARE, Size.LARGE, 23, 23, 5, 3200, 1, r(13, 30), r(7, 16), r(4, 10)),
   /** 140 x 240 mm (13 x 23 tiles of 10 mm), 2 puzzles a sheet. About 11 / 24 / 43 pieces. */
