@@ -19,8 +19,9 @@ import org.springframework.stereotype.Component;
 
 /**
  * The ref ID (format 1): the short opaque ID in the {@code /r/<id>} link and the QR code that is
- * engraved on each puzzle. It needs no database: it is one AES-256 block that only the API can
- * read.
+ * engraved on each puzzle. It needs no database, and only the API can read it.
+ *
+ * <p>The record is 8 bytes:
  *
  * <pre>
  * byte 0       format = 1
@@ -28,14 +29,14 @@ import org.springframework.stereotype.Component;
  * byte 2       entry number: the preset and difficulty in that revision
  * byte 3       material number ({@link RefCatalog#MATERIALS})
  * bytes 4-7    seed, unsigned 32-bit, big-endian
- * bytes 8-15   zero
  * </pre>
  *
- * The block is encrypted with AES-256 as one block (a keyed permutation), so the same puzzle always
- * gets the same ID and each puzzle has exactly one ID. A changed or made-up ID decrypts to random
- * bytes; the 8 zero bytes (64 bits) and the known values reject it. The ID is the 16 bytes in
- * base32 (RFC 4648, upper case, no padding): 26 characters, all in the QR alphanumeric set. The ID
- * has no key number: {@link #decode} tries each key, newest first.
+ * The record is sealed with AES-256 Key Wrap with Padding ({@code AES/KWP/NoPadding}, RFC 5649,
+ * NIST SP 800-38F). For 8 bytes, KWP encrypts one AES block: its 8-byte integrity value and the
+ * record. The result is 16 bytes. KWP is deterministic, so the same puzzle always gets the same ID
+ * and each puzzle has exactly one ID. A changed or made-up ID fails the 64-bit integrity check. The
+ * ID is the 16 bytes in base32 (RFC 4648, upper case, no padding): 26 characters, all in the QR
+ * alphanumeric set. The ID has no key number: {@link #decode} tries each key, newest first.
  */
 @Component
 @EnableConfigurationProperties(RefIdProperties.class)
@@ -49,7 +50,8 @@ public class RefIds {
 
   private static final Pattern ID_FORMAT = Pattern.compile("^[A-Z2-7]{26}$");
   private static final String BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  private static final int BLOCK = 16;
+  private static final int RECORD = 8;
+  private static final int SEALED = 16;
 
   /** A decoded ID: the generator input and the material. */
   public record Ref(PuzzleSpec spec, Material material) {}
@@ -87,20 +89,24 @@ public class RefIds {
       throw new IllegalArgumentException("encode the resolved seed, not a non-deterministic spec");
     }
     int materialNumber = RefCatalog.MATERIALS.indexOf(material);
-    if (materialNumber < 0 || !isSeed(spec.seed)) return Optional.empty();
+    double value = spec.seed;
+    // The range check is here, before the cast, so the cast cannot cut the value.
+    if (materialNumber < 0 || !(value >= 0 && value <= MAX_SEED) || value != Math.rint(value)) {
+      return Optional.empty();
+    }
     Optional<Integer> entry = RefCatalog.find(spec);
     if (entry.isEmpty()) return Optional.empty();
-    long seed = (long) spec.seed;
-    byte[] block = new byte[BLOCK];
-    block[0] = (byte) FORMAT;
-    block[1] = (byte) RefCatalog.CURRENT;
-    block[2] = (byte) (int) entry.get();
-    block[3] = (byte) materialNumber;
-    block[4] = (byte) (seed >>> 24);
-    block[5] = (byte) (seed >>> 16);
-    block[6] = (byte) (seed >>> 8);
-    block[7] = (byte) seed;
-    return Optional.of(base32(aes(Cipher.ENCRYPT_MODE, keys.lastEntry().getValue(), block)));
+    long seed = (long) value;
+    byte[] record = new byte[RECORD];
+    record[0] = (byte) FORMAT;
+    record[1] = (byte) RefCatalog.CURRENT;
+    record[2] = (byte) (int) entry.get();
+    record[3] = (byte) materialNumber;
+    record[4] = (byte) (seed >>> 24);
+    record[5] = (byte) (seed >>> 16);
+    record[6] = (byte) (seed >>> 8);
+    record[7] = (byte) seed;
+    return Optional.of(base32(seal(keys.lastEntry().getValue(), record)));
   }
 
   /** The puzzle of an ID. Empty for any ID that this API did not make. */
@@ -109,7 +115,9 @@ public class RefIds {
     byte[] sealed = unbase32(id);
     if (sealed == null) return Optional.empty();
     for (SecretKeySpec key : keys.descendingMap().values()) {
-      Optional<Ref> ref = read(aes(Cipher.DECRYPT_MODE, key, sealed));
+      byte[] record = open(key, sealed);
+      if (record == null) continue; // not made with this key, or changed
+      Optional<Ref> ref = read(record);
       if (ref.isPresent()) return ref;
     }
     return Optional.empty();
@@ -121,10 +129,7 @@ public class RefIds {
   }
 
   private static Optional<Ref> read(byte[] b) {
-    for (int i = 8; i < BLOCK; i++) {
-      if (b[i] != 0) return Optional.empty();
-    }
-    if ((b[0] & 0xff) != FORMAT) return Optional.empty();
+    if (b.length != RECORD || (b[0] & 0xff) != FORMAT) return Optional.empty();
     List<RefCatalog.Entry> entries = RefCatalog.revision(b[1] & 0xff);
     int entry = b[2] & 0xff;
     int material = b[3] & 0xff;
@@ -155,7 +160,7 @@ public class RefIds {
 
   /** The 16 bytes of a 26-character ID, or null if the last character has extra bits. */
   static byte[] unbase32(String id) {
-    byte[] out = new byte[BLOCK];
+    byte[] out = new byte[SEALED];
     int buffer = 0;
     int bits = 0;
     int n = 0;
@@ -168,7 +173,7 @@ public class RefIds {
       }
     }
     // Canonical only: 26 x 5 = 130 bits, so the last 2 bits must be zero.
-    if (n != BLOCK || (buffer & ((1 << bits) - 1)) != 0) return null;
+    if (n != SEALED || (buffer & ((1 << bits) - 1)) != 0) return null;
     return out;
   }
 
@@ -182,17 +187,30 @@ public class RefIds {
     }
   }
 
-  /**
-   * AES-256 on exactly one 16-byte block. One block with no chaining is a keyed permutation: the
-   * same input always gives the same output, which the ID needs. It is not used for longer data.
-   */
-  private static byte[] aes(int mode, SecretKeySpec key, byte[] block) {
+  /** AES-256 KWP of the 8-byte record: 16 bytes. */
+  private static byte[] seal(SecretKeySpec key, byte[] record) {
     try {
-      Cipher c = Cipher.getInstance("AES/ECB/NoPadding");
-      c.init(mode, key);
-      return c.doFinal(block);
+      Cipher c = Cipher.getInstance("AES/KWP/NoPadding");
+      c.init(Cipher.ENCRYPT_MODE, key);
+      return c.doFinal(record);
     } catch (GeneralSecurityException e) {
       throw new IllegalStateException(e);
+    }
+  }
+
+  /** The record of 16 sealed bytes, or null if the integrity check fails with this key. */
+  private static byte[] open(SecretKeySpec key, byte[] sealed) {
+    Cipher c;
+    try {
+      c = Cipher.getInstance("AES/KWP/NoPadding");
+      c.init(Cipher.DECRYPT_MODE, key);
+    } catch (GeneralSecurityException e) {
+      throw new IllegalStateException(e);
+    }
+    try {
+      return c.doFinal(sealed);
+    } catch (GeneralSecurityException e) {
+      return null;
     }
   }
 }
