@@ -1,6 +1,8 @@
 package com.craftedbyk.api.puzzle.generator;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -629,21 +631,6 @@ public final class CircleFractalJigsaw {
     return frame + nrows * rad;
   }
 
-  /**
-   * Frame cut lines for a circular panel: the inner edge of the frame ring (only when {@code frame
-   * > 0}) plus the outer disc edge. Both are real cut paths so the frame is a solid annulus around
-   * the trimmed puzzle.
-   */
-  private String circlePanelFrameElements(
-      double cx, double cy, double outerR, double innerR, double frame) {
-    StringBuilder sb = new StringBuilder();
-    if (frame > 0) {
-      sb.append(framePathElement(circleFramePath(cx, cy, innerR)));
-    }
-    sb.append(framePathElement(circleFramePath(cx, cy, outerR)));
-    return sb.toString();
-  }
-
   /** Closed circle outline as an SVG path "d" string, centred on (cx, cy). */
   private static String circleFramePath(double cx, double cy, double r) {
     StringBuilder d = new StringBuilder();
@@ -712,7 +699,181 @@ public final class CircleFractalJigsaw {
     return circleFramePath(gridCenterX(frame, rad), gridCenterY(frame, rad), r);
   }
 
-  /** Overlapping export, panel-aware. */
+  // ---------------------------------------------------------------------------
+  // Trimmed pieces and edge slivers.
+  //
+  // The disc edge cuts some pieces into small parts ("slivers"). A part that touches the disc edge
+  // and is smaller than sliverAreaMm2(rad) joins the frame ring: it is not cut, not drawn as a
+  // piece and not counted. The frame ring is then the ring plus these parts, so the laser cuts the
+  // inner edge of the ring only where a kept piece touches it.
+  // ---------------------------------------------------------------------------
+
+  /**
+   * A part of a trimmed piece that touches the disc edge and has less area than one tile ((2 x
+   * rad)^2) joins the frame ring. Measured on the 120 mm coaster (8 mm tiles, 200 seeds): the
+   * slivers are 8-24 mm2 and the next parts start at about 32 mm2; parts below one tile are too
+   * small to cut and to hold.
+   */
+  public static final double SLIVER_TILE_FRACTION = 1.0;
+
+  /**
+   * Where the outline of a trimmed piece comes closer than this (mm) to its own edge on the disc,
+   * the piece has a thin neck that the laser kerf cuts through. The neck is cut with a short
+   * straight line, and each part is a loop of its own (then the sliver rule applies to each part).
+   */
+  public static final double NECK_MM = 1.0;
+
+  /** The sliver limit in mm2 for tiles of radius {@code rad}. */
+  public static double sliverAreaMm2(double rad) {
+    return SLIVER_TILE_FRACTION * 4 * rad * rad;
+  }
+
+  /** One closed outline of a trimmed piece, as segments in drawing order. */
+  static final class Loop {
+    final List<DiscClipper.Seg> segs;
+    final boolean onDiscEdge; // true if the loop has a bridge along the disc edge
+
+    Loop(List<DiscClipper.Seg> segs) {
+      this.segs = segs;
+      boolean edge = false;
+      for (DiscClipper.Seg s : segs) {
+        edge |= s.bridge;
+      }
+      this.onDiscEdge = edge;
+    }
+
+    /** The area of the loop in mm2. */
+    double area() {
+      double sum = 0;
+      for (DiscClipper.Seg s : segs) {
+        sum += s.doubleArea();
+      }
+      return Math.abs(sum) / 2;
+    }
+
+    String svg() {
+      DiscClipper.Seg first = segs.get(0);
+      StringBuilder d = new StringBuilder();
+      d.append("M").append(Svg.fmt(first.sx)).append(",").append(Svg.fmt(first.sy)).append(" ");
+      for (DiscClipper.Seg s : segs) {
+        d.append(s.svg());
+      }
+      return d.append("Z").toString();
+    }
+  }
+
+  /**
+   * The loops of each piece after the trim to the disc of radius {@code diameter / 2 - frame}, in
+   * piece order. A piece outside the disc has no loops. When {@code frame > 0}, slivers (see {@link
+   * #sliverAreaMm2}) are removed: they are part of the frame ring.
+   */
+  List<List<Loop>> keptLoops(double frame, double rad, TileShape shape, double diameter) {
+    return loopsAbove(frame, rad, shape, diameter, frame > 0 ? sliverAreaMm2(rad) : 0);
+  }
+
+  /**
+   * The loops of each piece; loops on the disc edge with less area than {@code limit} are left out.
+   */
+  List<List<Loop>> loopsAbove(
+      double frame, double rad, TileShape shape, double diameter, double limit) {
+    double innerR = Math.max(0, diameter / 2.0 - frame);
+    double cx = gridCenterX(frame, rad);
+    double cy = gridCenterY(frame, rad);
+    List<List<Loop>> out = new ArrayList<List<Loop>>();
+    for (List<DiagonalConnection> piece : pieces) {
+      List<Arc> arcs = new ArrayList<Arc>();
+      addArcs(piece.get(0), piece, arcs, rad, frame, true);
+      List<DiscClipper.Seg> segs = new ArrayList<DiscClipper.Seg>();
+      for (Arc a : arcs) {
+        segs.addAll(DiscClipper.clip(a, shape, cx, cy, innerR));
+      }
+      List<Loop> kept = new ArrayList<Loop>();
+      if (!segs.isEmpty()) {
+        int sweep = pieceWinding(arcs) > 0 ? 1 : 0;
+        for (Loop loop : splitNecks(trimmedLoops(segs, cx, cy, innerR, sweep), cx, cy, innerR)) {
+          if (!(loop.onDiscEdge && loop.area() < limit)) {
+            kept.add(loop);
+          }
+        }
+      }
+      out.add(kept);
+    }
+    return out;
+  }
+
+  /** The areas (mm2) of all trimmed loops that touch the disc edge, slivers included. */
+  List<Double> edgeLoopAreas(double frame, double rad, TileShape shape, double diameter) {
+    double innerR = Math.max(0, diameter / 2.0 - frame);
+    double cx = gridCenterX(frame, rad);
+    double cy = gridCenterY(frame, rad);
+    List<Double> areas = new ArrayList<Double>();
+    for (List<DiagonalConnection> piece : pieces) {
+      List<Arc> arcs = new ArrayList<Arc>();
+      addArcs(piece.get(0), piece, arcs, rad, frame, true);
+      List<DiscClipper.Seg> segs = new ArrayList<DiscClipper.Seg>();
+      for (Arc a : arcs) {
+        segs.addAll(DiscClipper.clip(a, shape, cx, cy, innerR));
+      }
+      if (segs.isEmpty()) {
+        continue;
+      }
+      int sweep = pieceWinding(arcs) > 0 ? 1 : 0;
+      for (Loop loop : splitNecks(trimmedLoops(segs, cx, cy, innerR, sweep), cx, cy, innerR)) {
+        if (loop.onDiscEdge) {
+          areas.add(Double.valueOf(loop.area()));
+        }
+      }
+    }
+    return areas;
+  }
+
+  /** Path data of the kept loops of one piece: one closed subpath for each loop. */
+  private static String loopsSvg(List<Loop> loops) {
+    StringBuilder d = new StringBuilder();
+    for (Loop loop : loops) {
+      if (d.length() > 0) {
+        d.append(" "); // separate subpaths: "Z M…", not "ZM…"
+      }
+      d.append(loop.svg());
+    }
+    return d.toString();
+  }
+
+  /**
+   * The cut segments of a circular panel without the outer edge: every edge of a kept piece, once.
+   * Two pieces share an edge, so the second copy (in either direction) is skipped.
+   */
+  private static List<DiscClipper.Seg> uniqueCutSegs(List<List<Loop>> loops) {
+    Set<String> seen = new LinkedHashSet<String>();
+    List<DiscClipper.Seg> out = new ArrayList<DiscClipper.Seg>();
+    for (List<Loop> piece : loops) {
+      for (Loop loop : piece) {
+        for (DiscClipper.Seg s : loop.segs) {
+          String a = pointKey(s.sx, s.sy);
+          String b = pointKey(s.ex, s.ey);
+          String key =
+              (a.compareTo(b) < 0 ? a + "|" + b : b + "|" + a)
+                  + (s.isArc ? "|" + Svg.fmt(s.r) : "|L");
+          if (seen.add(key)) {
+            out.add(s);
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  /** A point rounded to 0.0001 mm, for the shared-edge test. */
+  private static String pointKey(double x, double y) {
+    return Math.round(x * 10000) + "," + Math.round(y * 10000);
+  }
+
+  /** The outer edge of the coaster (the inner edge of the ring comes from the kept pieces). */
+  private String outerEdgeElement(double cx, double cy, double outerR) {
+    return framePathElement(circleFramePath(cx, cy, outerR));
+  }
+
+  /** Overlapping export, panel-aware: the closed outline of each kept piece. */
   public String exportSvg(
       double frame,
       double rad,
@@ -724,46 +885,23 @@ public final class CircleFractalJigsaw {
       return exportSvg(frame, rad, shape, frameCorner);
     }
     double outerR = diameter / 2.0;
-    double innerR = Math.max(0, outerR - frame);
     double cx = gridCenterX(frame, rad);
     double cy = gridCenterY(frame, rad);
     StringBuilder data = new StringBuilder(svgHeaderCircle(cx, cy, outerR, diameter));
-    for (List<DiagonalConnection> p : pieces) {
-      List<Arc> arcs = new ArrayList<Arc>();
-      addArcs(p.get(0), p, arcs, rad, frame, true);
-      List<DiscClipper.Seg> segs = new ArrayList<DiscClipper.Seg>();
-      for (Arc a : arcs) {
-        segs.addAll(DiscClipper.clip(a, shape, cx, cy, innerR));
-      }
-      if (segs.isEmpty()) {
-        continue; // piece lies entirely outside the disc
-      }
-      StringBuilder d = new StringBuilder();
-      double startX = 0, startY = 0;
-      double curX = Double.NaN, curY = Double.NaN;
-      for (DiscClipper.Seg s : segs) {
-        if (Double.isNaN(curX) || !near(curX, curY, s.sx, s.sy)) {
-          d.append("M").append(Svg.fmt(s.sx)).append(",").append(Svg.fmt(s.sy)).append(" ");
-          startX = s.sx;
-          startY = s.sy;
-        }
-        d.append(s.svg());
-        curX = s.ex;
-        curY = s.ey;
-      }
-      if (near(curX, curY, startX, startY)) {
-        d.append("Z");
+    for (List<Loop> piece : keptLoops(frame, rad, shape, diameter)) {
+      if (piece.isEmpty()) {
+        continue; // outside the disc, or only slivers
       }
       data.append("<path fill=\"none\" stroke=\"black\" stroke-width=\"0.1\" d=\"")
-          .append(d)
+          .append(loopsSvg(piece))
           .append("\"></path>");
     }
-    data.append(circlePanelFrameElements(cx, cy, outerR, innerR, frame));
+    data.append(outerEdgeElement(cx, cy, outerR));
     data.append("</svg>");
     return data.toString();
   }
 
-  /** Non-overlapping export, panel-aware. */
+  /** Non-overlapping export, panel-aware: each cut line once, in connected runs. */
   public String exportSvgNoOverlap(
       double frame,
       double rad,
@@ -775,47 +913,34 @@ public final class CircleFractalJigsaw {
       return exportSvgNoOverlap(frame, rad, shape, frameCorner);
     }
     double outerR = diameter / 2.0;
-    double innerR = Math.max(0, outerR - frame);
     double cx = gridCenterX(frame, rad);
     double cy = gridCenterY(frame, rad);
     StringBuilder data = new StringBuilder(svgHeaderCircle(cx, cy, outerR, diameter));
-    Set<String> allArcs = new LinkedHashSet<String>();
-    for (List<DiagonalConnection> p : pieces) {
-      boolean inPath = false;
-      StringBuilder path = new StringBuilder();
-      double curX = 0, curY = 0;
-      List<Arc> arcs = new ArrayList<Arc>();
-      addArcs(p.get(0), p, arcs, rad, frame, true);
-      for (Arc a : arcs) {
-        if (allArcs.contains(a.key())) {
-          continue;
-        }
-        allArcs.add(a.key());
-        for (DiscClipper.Seg s : DiscClipper.clip(a, shape, cx, cy, innerR)) {
-          if (!inPath || !near(curX, curY, s.sx, s.sy)) {
-            if (inPath) {
-              path.append("\"></path>");
-              data.append(path);
-            }
-            path =
-                new StringBuilder("<path fill=\"none\" stroke=\"black\" stroke-width=\"0.1\" d=\"M")
-                    .append(Svg.fmt(s.sx))
-                    .append(",")
-                    .append(Svg.fmt(s.sy))
-                    .append(" ");
-            inPath = true;
-          }
-          path.append(s.svg());
-          curX = s.ex;
-          curY = s.ey;
-        }
+    StringBuilder path = null;
+    double curX = 0, curY = 0;
+    for (DiscClipper.Seg s : uniqueCutSegs(keptLoops(frame, rad, shape, diameter))) {
+      if (frame <= 0 && s.bridge) {
+        continue; // without a ring the disc edge is the outer edge, which is cut below
       }
-      if (inPath) {
-        path.append("\"></path>");
-        data.append(path);
+      if (path == null || !near(curX, curY, s.sx, s.sy)) {
+        if (path != null) {
+          data.append(path).append("\"></path>");
+        }
+        path =
+            new StringBuilder("<path fill=\"none\" stroke=\"black\" stroke-width=\"0.1\" d=\"M")
+                .append(Svg.fmt(s.sx))
+                .append(",")
+                .append(Svg.fmt(s.sy))
+                .append(" ");
       }
+      path.append(s.svg());
+      curX = s.ex;
+      curY = s.ey;
     }
-    data.append(circlePanelFrameElements(cx, cy, outerR, innerR, frame));
+    if (path != null) {
+      data.append(path).append("\"></path>");
+    }
+    data.append(outerEdgeElement(cx, cy, outerR));
     data.append("</svg>");
     return data.toString();
   }
@@ -832,52 +957,33 @@ public final class CircleFractalJigsaw {
       return exportSvgNoOverlapSinglePath(frame, rad, shape, frameCorner);
     }
     double outerR = diameter / 2.0;
-    double innerR = Math.max(0, outerR - frame);
     double cx = gridCenterX(frame, rad);
     double cy = gridCenterY(frame, rad);
     StringBuilder data = new StringBuilder(svgHeaderCircle(cx, cy, outerR, diameter));
-    Set<String> allArcs = new LinkedHashSet<String>();
     data.append("<path fill=\"none\" stroke=\"black\" stroke-width=\"0.1\" d=\"");
     double curX = Double.NaN, curY = Double.NaN;
-    for (List<DiagonalConnection> p : pieces) {
-      List<Arc> arcs = new ArrayList<Arc>();
-      addArcs(p.get(0), p, arcs, rad, frame, true);
-      for (Arc a : arcs) {
-        if (allArcs.contains(a.key())) {
-          continue;
-        }
-        allArcs.add(a.key());
-        for (DiscClipper.Seg s : DiscClipper.clip(a, shape, cx, cy, innerR)) {
-          if (Double.isNaN(curX) || !near(curX, curY, s.sx, s.sy)) {
-            data.append("M").append(Svg.fmt(s.sx)).append(",").append(Svg.fmt(s.sy)).append(" ");
-          }
-          data.append(s.svg());
-          curX = s.ex;
-          curY = s.ey;
-        }
+    for (DiscClipper.Seg s : uniqueCutSegs(keptLoops(frame, rad, shape, diameter))) {
+      if (frame <= 0 && s.bridge) {
+        continue;
       }
+      if (Double.isNaN(curX) || !near(curX, curY, s.sx, s.sy)) {
+        data.append("M").append(Svg.fmt(s.sx)).append(",").append(Svg.fmt(s.sy)).append(" ");
+      }
+      data.append(s.svg());
+      curX = s.ex;
+      curY = s.ey;
     }
     data.append("\"></path>");
-    data.append(circlePanelFrameElements(cx, cy, outerR, innerR, frame));
+    data.append(outerEdgeElement(cx, cy, outerR));
     data.append("</svg>");
     return data.toString();
-  }
-
-  /** Bark Brown inner + outer ring edges for the coloured circular solution sheet. */
-  private String coloredCirclePanelFrameElements(
-      double cx, double cy, double outerR, double innerR, double frame) {
-    StringBuilder sb = new StringBuilder();
-    if (frame > 0) {
-      sb.append(coloredFrameElement(circleFramePath(cx, cy, innerR)));
-    }
-    sb.append(coloredFrameElement(circleFramePath(cx, cy, outerR)));
-    return sb.toString();
   }
 
   /**
    * Colored export, panel-aware. For the circular panel each piece is the true intersection of the
    * piece shape with the inner disc: the outline is trimmed at the circle and the gaps are bridged
-   * along the circle boundary, so the filled shapes never extend outside the puzzle circle.
+   * along the circle boundary, so the filled shapes never extend outside the puzzle circle. Slivers
+   * are not drawn: they are part of the frame ring, which the preview fills in the frame color.
    */
   public String exportSvgColored(
       double frame,
@@ -899,18 +1005,11 @@ public final class CircleFractalJigsaw {
     // pieces outside the disc are simply not emitted — so the remaining pieces
     // keep the exact colourway shown on screen.
     List<String> colors = assignPieceColors(frame, rad);
-    for (int i = 0; i < pieces.size(); i++) {
-      List<Arc> arcs = new ArrayList<Arc>();
-      addArcs(pieces.get(i).get(0), pieces.get(i), arcs, rad, frame, true);
-      List<DiscClipper.Seg> segs = new ArrayList<DiscClipper.Seg>();
-      for (Arc a : arcs) {
-        segs.addAll(DiscClipper.clip(a, shape, cx, cy, innerR));
+    List<List<Loop>> loops = keptLoops(frame, rad, shape, diameter);
+    for (int i = 0; i < loops.size(); i++) {
+      if (loops.get(i).isEmpty()) {
+        continue; // outside the disc, or only slivers
       }
-      if (segs.isEmpty()) {
-        continue; // piece lies entirely outside the disc
-      }
-      int sweep = pieceWinding(arcs) > 0 ? 1 : 0;
-      String d = trimmedPieceOutline(segs, cx, cy, innerR, sweep);
       data.append("<path fill=\"")
           .append(colors.get(i))
           .append("\" stroke=\"")
@@ -918,7 +1017,7 @@ public final class CircleFractalJigsaw {
           .append("\" stroke-width=\"")
           .append(Svg.fmt(rad / 20.0))
           .append("\" d=\"")
-          .append(d)
+          .append(loopsSvg(loops.get(i)))
           .append("\"></path>");
     }
     data.append(coloredCirclePanelFrameElements(cx, cy, outerR, innerR, frame));
@@ -926,40 +1025,32 @@ public final class CircleFractalJigsaw {
     return data.toString();
   }
 
+  /** Bark Brown inner + outer ring edges for the coloured circular solution sheet. */
+  private String coloredCirclePanelFrameElements(
+      double cx, double cy, double outerR, double innerR, double frame) {
+    StringBuilder sb = new StringBuilder();
+    if (frame > 0) {
+      sb.append(coloredFrameElement(circleFramePath(cx, cy, innerR)));
+    }
+    sb.append(coloredFrameElement(circleFramePath(cx, cy, outerR)));
+    return sb.toString();
+  }
+
   /**
    * The number of physical pieces that the laser cuts. On a square panel this is {@link
    * #npieces()}. On a circular panel the pieces are trimmed to the disc (as in {@link
    * #exportSvgColored(double, double, TileShape, double, double, PanelShape, double)}): a piece
-   * that lies outside the disc is not cut, and a piece that the disc edge cuts into separate parts
-   * counts once for each part.
+   * that lies outside the disc is not cut, a piece that the disc edge cuts into separate parts
+   * counts once for each part, and slivers (part of the frame ring) do not count.
    */
   public int pieceCount(
       double frame, double rad, TileShape shape, PanelShape panel, double diameter) {
     if (panel != PanelShape.CIRCLE) {
       return npieces();
     }
-    double innerR = Math.max(0, diameter / 2.0 - frame);
-    double cx = gridCenterX(frame, rad);
-    double cy = gridCenterY(frame, rad);
     int count = 0;
-    for (List<DiagonalConnection> piece : pieces) {
-      List<Arc> arcs = new ArrayList<Arc>();
-      addArcs(piece.get(0), piece, arcs, rad, frame, true);
-      List<DiscClipper.Seg> segs = new ArrayList<DiscClipper.Seg>();
-      for (Arc a : arcs) {
-        segs.addAll(DiscClipper.clip(a, shape, cx, cy, innerR));
-      }
-      if (segs.isEmpty()) {
-        continue; // piece lies entirely outside the disc
-      }
-      int sweep = pieceWinding(arcs) > 0 ? 1 : 0;
-      String d = trimmedPieceOutline(segs, cx, cy, innerR, sweep);
-      // trimmedPieceOutline closes each separate loop with one "Z"; numbers never contain a "Z"
-      for (int i = 0; i < d.length(); i++) {
-        if (d.charAt(i) == 'Z') {
-          count++;
-        }
-      }
+    for (List<Loop> piece : keptLoops(frame, rad, shape, diameter)) {
+      count += piece.size();
     }
     return count;
   }
@@ -981,14 +1072,13 @@ public final class CircleFractalJigsaw {
   }
 
   /**
-   * Builds the closed outline(s) of a trimmed piece (piece ∩ disc) as SVG path data. The kept
-   * segments are grouped into contiguous runs; each run's exit point is joined along the disc
-   * boundary to the <em>next entry point around the circle</em> in the winding direction
-   * (Weiler–Atherton pairing — a fractal piece can cross the boundary many times, so pairing runs
-   * in traversal order would bridge the wrong way around the disc). The intersection may split into
-   * several loops; each becomes its own closed subpath.
+   * Builds the closed outline(s) of a trimmed piece (piece ∩ disc). The kept segments are grouped
+   * into contiguous runs; each run's exit point is joined along the disc boundary to the <em>next
+   * entry point around the circle</em> in the winding direction (Weiler–Atherton pairing — a
+   * fractal piece can cross the boundary many times, so pairing runs in traversal order would
+   * bridge the wrong way around the disc). The intersection may split into several loops.
    */
-  private static String trimmedPieceOutline(
+  private static List<Loop> trimmedLoops(
       List<DiscClipper.Seg> segs, double cx, double cy, double r, int sweep) {
     // Group contiguous segments into runs.
     List<List<DiscClipper.Seg>> runs = new ArrayList<List<DiscClipper.Seg>>();
@@ -1017,25 +1107,20 @@ public final class CircleFractalJigsaw {
         runs.remove(runs.size() - 1);
       }
     }
-    StringBuilder d = new StringBuilder();
+    List<Loop> loops = new ArrayList<Loop>();
     boolean[] used = new boolean[runs.size()];
     for (int start = 0; start < runs.size(); start++) {
       if (used[start]) {
         continue;
       }
+      List<DiscClipper.Seg> loop = new ArrayList<DiscClipper.Seg>();
       List<DiscClipper.Seg> sr = runs.get(start);
       double loopX = sr.get(0).sx, loopY = sr.get(0).sy;
-      if (d.length() > 0) {
-        d.append(" "); // separate subpaths: "Z M…", not "ZM…"
-      }
-      d.append("M").append(Svg.fmt(loopX)).append(",").append(Svg.fmt(loopY)).append(" ");
       int cur = start;
       while (true) {
         used[cur] = true;
         List<DiscClipper.Seg> cr = runs.get(cur);
-        for (DiscClipper.Seg s : cr) {
-          d.append(s.svg());
-        }
+        loop.addAll(cr);
         DiscClipper.Seg end = cr.get(cr.size() - 1);
         if (near(end.ex, end.ey, loopX, loopY)) {
           break; // loop closed on the piece outline itself
@@ -1065,26 +1150,229 @@ public final class CircleFractalJigsaw {
         }
         DiscClipper.Seg ns = runs.get(next).get(0);
         int large = best > Math.PI ? 1 : 0;
-        d.append("A ")
-            .append(Svg.fmt(r))
-            .append(" ")
-            .append(Svg.fmt(r))
-            .append(" 0 ")
-            .append(large)
-            .append(",")
-            .append(sweep)
-            .append(" ")
-            .append(Svg.fmt(ns.sx))
-            .append(" ")
-            .append(Svg.fmt(ns.sy))
-            .append(" ");
+        loop.add(DiscClipper.Seg.bridge(end.ex, end.ey, ns.sx, ns.sy, r, large, sweep, cx, cy));
         if (next == start) {
           break; // bridged back to the loop start
         }
         cur = next;
       }
-      d.append("Z");
+      loops.add(new Loop(loop));
     }
-    return d.toString();
+    return loops;
+  }
+
+  /** Splits every loop at its thin necks (see {@link #NECK_MM}) until no loop has a neck. */
+  private static List<Loop> splitNecks(List<Loop> loops, double cx, double cy, double r) {
+    List<Loop> out = new ArrayList<Loop>();
+    Deque<Loop> todo = new ArrayDeque<Loop>(loops);
+    while (!todo.isEmpty()) {
+      Loop loop = todo.removeFirst();
+      Loop[] parts = loop.onDiscEdge ? splitAtNeck(loop, cx, cy, r) : null;
+      if (parts == null) {
+        out.add(loop);
+      } else {
+        todo.addFirst(parts[1]);
+        todo.addFirst(parts[0]);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Finds the first point P of the outline (an outward bulge of a tile arc, or a corner) that is
+   * less than {@link #NECK_MM} inside the disc edge, where the loop's own bridge passes the point Q
+   * on the edge next to P. Returns the two loops on each side of the cut P-Q, or null.
+   */
+  static Loop[] splitAtNeck(Loop loop, double cx, double cy, double r) {
+    List<DiscClipper.Seg> segs = loop.segs;
+    int n = segs.size();
+    for (int i = 0; i < n; i++) {
+      DiscClipper.Seg s = segs.get(i);
+      if (s.bridge) {
+        continue;
+      }
+      // Candidate points on s: its start (a corner) and the outward bulge of an arc.
+      double[][] cands = new double[2][];
+      DiscClipper.Seg prev = segs.get((i + n - 1) % n);
+      if (!prev.bridge && isLocalFarthest(prev, s, cx, cy)) {
+        cands[0] = new double[] {s.sx, s.sy, -1};
+      }
+      if (s.isArc) {
+        double t = bulgeParam(s, cx, cy);
+        if (t > 1e-6 && t < 1 - 1e-6) {
+          double[] pt = arcPoint(s, t);
+          cands[1] = new double[] {pt[0], pt[1], t};
+        }
+      }
+      for (double[] c : cands) {
+        if (c == null) {
+          continue;
+        }
+        double dist = StrictMath.hypot(c[0] - cx, c[1] - cy);
+        double gap = r - dist;
+        if (gap <= 1e-9 || gap >= NECK_MM) {
+          continue;
+        }
+        double qx = cx + (c[0] - cx) * r / dist;
+        double qy = cy + (c[1] - cy) * r / dist;
+        for (int k = 0; k < n; k++) {
+          DiscClipper.Seg b = segs.get(k);
+          if (!b.bridge || !bridgeCovers(b, qx, qy, cx, cy)) {
+            continue;
+          }
+          return cut(segs, i, c, k, qx, qy, cx, cy, r);
+        }
+      }
+    }
+    return null;
+  }
+
+  /** True if the shared corner of a then b is farther from the disc centre than both neighbours. */
+  private static boolean isLocalFarthest(
+      DiscClipper.Seg a, DiscClipper.Seg b, double cx, double cy) {
+    double d = StrictMath.hypot(b.sx - cx, b.sy - cy);
+    double[] before = a.isArc ? arcPoint(a, 0.98) : lerpPoint(a, 0.98);
+    double[] after = b.isArc ? arcPoint(b, 0.02) : lerpPoint(b, 0.02);
+    return StrictMath.hypot(before[0] - cx, before[1] - cy) < d
+        && StrictMath.hypot(after[0] - cx, after[1] - cy) < d;
+  }
+
+  private static double[] lerpPoint(DiscClipper.Seg s, double t) {
+    return new double[] {s.sx + (s.ex - s.sx) * t, s.sy + (s.ey - s.sy) * t};
+  }
+
+  /** Signed angle span of an arc segment in its sweep direction. */
+  private static double arcSpan(DiscClipper.Seg s) {
+    double a0 = StrictMath.atan2(s.sy - s.cy, s.sx - s.cx);
+    double a1 = StrictMath.atan2(s.ey - s.cy, s.ex - s.cx);
+    double d = a1 - a0;
+    if (s.sweep == 1) {
+      while (d <= 0) {
+        d += 2 * Math.PI;
+      }
+    } else {
+      while (d >= 0) {
+        d -= 2 * Math.PI;
+      }
+    }
+    if (s.large == 0 && Math.abs(d) > Math.PI + 1e-9) {
+      d = d > 0 ? d - 2 * Math.PI : d + 2 * Math.PI;
+    }
+    return d;
+  }
+
+  /** The point at parameter t (0 = start, 1 = end) of an arc segment. */
+  private static double[] arcPoint(DiscClipper.Seg s, double t) {
+    double a0 = StrictMath.atan2(s.sy - s.cy, s.sx - s.cx);
+    double a = a0 + arcSpan(s) * t;
+    return new double[] {s.cx + s.r * StrictMath.cos(a), s.cy + s.r * StrictMath.sin(a)};
+  }
+
+  /** Parameter of the arc point farthest from the disc centre (-1 if the arc has no such bulge). */
+  private static double bulgeParam(DiscClipper.Seg s, double cx, double cy) {
+    double dir = StrictMath.atan2(s.cy - cy, s.cx - cx);
+    double a0 = StrictMath.atan2(s.sy - s.cy, s.sx - s.cx);
+    double span = arcSpan(s);
+    double off = dir - a0;
+    if (span > 0) {
+      while (off < 0) {
+        off += 2 * Math.PI;
+      }
+      while (off >= 2 * Math.PI) {
+        off -= 2 * Math.PI;
+      }
+      return off <= span ? off / span : -1;
+    }
+    while (off > 0) {
+      off -= 2 * Math.PI;
+    }
+    while (off <= -2 * Math.PI) {
+      off += 2 * Math.PI;
+    }
+    return off >= span ? off / span : -1;
+  }
+
+  /** True if the point q on the disc edge is inside the bridge, not near its ends. */
+  private static boolean bridgeCovers(
+      DiscClipper.Seg b, double qx, double qy, double cx, double cy) {
+    double span = arcSpan(b);
+    double a0 = StrictMath.atan2(b.sy - cy, b.sx - cx);
+    double aq = StrictMath.atan2(qy - cy, qx - cx);
+    double off = aq - a0;
+    if (span > 0) {
+      while (off < 0) {
+        off += 2 * Math.PI;
+      }
+      while (off >= 2 * Math.PI) {
+        off -= 2 * Math.PI;
+      }
+    } else {
+      while (off > 0) {
+        off -= 2 * Math.PI;
+      }
+      while (off <= -2 * Math.PI) {
+        off += 2 * Math.PI;
+      }
+    }
+    double t = off / span;
+    double margin = 0.01 / (b.r * Math.abs(span)); // 0.01 mm from each end
+    return t > margin && t < 1 - margin;
+  }
+
+  /** A bridge part from (sx, sy) to (ex, ey), in the sweep direction of b. */
+  private static DiscClipper.Seg bridgePart(
+      DiscClipper.Seg b, double sx, double sy, double ex, double ey, double cx, double cy) {
+    double a0 = StrictMath.atan2(sy - cy, sx - cx);
+    double a1 = StrictMath.atan2(ey - cy, ex - cx);
+    double d = b.sweep == 1 ? a1 - a0 : a0 - a1;
+    while (d <= 0) {
+      d += 2 * Math.PI;
+    }
+    return DiscClipper.Seg.bridge(sx, sy, ex, ey, b.r, d > Math.PI ? 1 : 0, b.sweep, cx, cy);
+  }
+
+  /**
+   * Cuts the loop from P (candidate c on segment i: its start, or the bulge at parameter c[2]) to Q
+   * on bridge k. Returns the two new loops.
+   */
+  private static Loop[] cut(
+      List<DiscClipper.Seg> segs,
+      int i,
+      double[] c,
+      int k,
+      double qx,
+      double qy,
+      double cx,
+      double cy,
+      double r) {
+    int n = segs.size();
+    double px = c[0], py = c[1];
+    // The loop as a cycle that starts at P: [P ... B1] Q [B2 ... P].
+    List<DiscClipper.Seg> fromP = new ArrayList<DiscClipper.Seg>();
+    DiscClipper.Seg s = segs.get(i);
+    DiscClipper.Seg tail = null; // the part of s before P, added at the end
+    if (c[2] < 0) {
+      fromP.add(s);
+    } else {
+      fromP.add(DiscClipper.Seg.arc(px, py, s.ex, s.ey, s.r, s.sweep, s.cx, s.cy));
+      tail = DiscClipper.Seg.arc(s.sx, s.sy, px, py, s.r, s.sweep, s.cx, s.cy);
+    }
+    for (int j = (i + 1) % n; j != i; j = (j + 1) % n) {
+      fromP.add(segs.get(j));
+    }
+    if (tail != null) {
+      fromP.add(tail);
+    }
+    // Index of the bridge k in fromP.
+    int kb = (k - i + n) % n;
+    DiscClipper.Seg b = fromP.get(kb);
+    List<DiscClipper.Seg> first = new ArrayList<DiscClipper.Seg>(fromP.subList(0, kb));
+    first.add(bridgePart(b, b.sx, b.sy, qx, qy, cx, cy));
+    first.add(DiscClipper.Seg.line(qx, qy, px, py));
+    List<DiscClipper.Seg> second = new ArrayList<DiscClipper.Seg>();
+    second.add(bridgePart(b, qx, qy, b.ex, b.ey, cx, cy));
+    second.addAll(fromP.subList(kb + 1, fromP.size()));
+    second.add(DiscClipper.Seg.line(px, py, qx, qy));
+    return new Loop[] {new Loop(first), new Loop(second)};
   }
 }

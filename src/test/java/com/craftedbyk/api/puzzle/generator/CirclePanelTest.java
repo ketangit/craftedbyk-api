@@ -7,6 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.jupiter.api.Test;
 import org.w3c.dom.Document;
@@ -150,10 +157,10 @@ class CirclePanelTest {
     CircleFractalJigsaw jig = generate(42, 8, 8, 4, 12);
     // frame=6, diameter=110 => outerR=55, innerR=49, disc centre (54,54).
     String svg = jig.exportSvgNoOverlap(6, 6, TileShape.CIRCULAR, 4, PanelShape.CIRCLE, 110);
-    // Both the inner frame edge (radius 55 - 6 = 49) and the outer coaster
-    // edge are real cut paths.
-    assertTrue(svg.contains("d=\"M5,54 A 49 49 0 0,1"), "inner frame edge missing: " + svg);
-    assertTrue(svg.contains("A 55 55 0 0,1"), "outer coaster edge missing");
+    // The inner frame edge (radius 49) is cut where a piece touches it; the outer coaster edge
+    // is one closed cut path.
+    assertTrue(svg.contains("A 49 49 0 0,"), "inner frame edge missing: " + svg);
+    assertTrue(svg.contains("d=\"M-1,54 A 55 55 0 0,1"), "outer coaster edge missing");
   }
 
   @Test
@@ -161,10 +168,129 @@ class CirclePanelTest {
     CircleFractalJigsaw jig = generate(42, 8, 8, 4, 12);
     // frame=10 => disc centre (10+48, 10+48) = (58,58), outerR=55, innerR=45.
     String svg = jig.exportSvgNoOverlap(10, 6, TileShape.CIRCULAR, 4, PanelShape.CIRCLE, 110);
-    assertTrue(
-        svg.contains("d=\"M13,58 A 45 45 0 0,1"),
-        "inner frame edge should follow the frame size: " + svg);
+    assertTrue(svg.contains("A 45 45 0 0,"), "inner frame edge should follow the frame size");
+    assertFalse(svg.contains("A 49 49"), "no edge of the 6 mm ring");
     assertTrue(svg.contains("A 55 55 0 0,1"), "outer coaster edge missing");
+  }
+
+  /** The 120 mm coaster preset: 8 mm tiles (radius 4), 5 mm ring, 14 x 14 grid, 4-12 tiles. */
+  private CircleFractalJigsaw coaster(double seed) {
+    return generate(seed, 14, 14, 4, 12);
+  }
+
+  @Test
+  void edgePartsSmallerThanOneTileJoinTheFrame() {
+    double limit = CircleFractalJigsaw.sliverAreaMm2(4);
+    assertEquals(64.0, limit, 1e-9);
+    int slivers = 0;
+    for (int seed = 1; seed <= 40; seed++) {
+      CircleFractalJigsaw jig = coaster(seed);
+      int all = 0;
+      for (double area : jig.edgeLoopAreas(5, 4, TileShape.CIRCULAR, 120)) {
+        if (area < limit) {
+          slivers++;
+        } else {
+          all++;
+        }
+      }
+      // Every kept part that touches the disc edge is at least one tile.
+      for (List<CircleFractalJigsaw.Loop> piece : jig.keptLoops(5, 4, TileShape.CIRCULAR, 120)) {
+        for (CircleFractalJigsaw.Loop loop : piece) {
+          assertTrue(!loop.onDiscEdge || loop.area() >= limit, "seed " + seed);
+        }
+      }
+      int count = jig.pieceCount(5, 4, TileShape.CIRCULAR, PanelShape.CIRCLE, 120);
+      String colored = jig.exportSvgColored(5, 4, TileShape.CIRCULAR, 0, 1, PanelShape.CIRCLE, 120);
+      assertEquals(coloredLoops(colored), count, "seed " + seed);
+      assertTrue(count >= all, "seed " + seed);
+    }
+    assertTrue(slivers > 0, "the 120 mm coaster has slivers to join to the frame");
+  }
+
+  /**
+   * Seed 4242: a tile arc of one piece comes 0.08 mm from the disc edge, so a 9 mm2 part hangs on a
+   * thin neck. The neck is cut, the part joins the frame, and no kept piece has a neck.
+   */
+  @Test
+  void thinNecksAtTheDiscEdgeAreCut() {
+    for (int seed : new int[] {4242, 1, 2, 3, 4, 5}) {
+      CircleFractalJigsaw jig = coaster(seed);
+      for (List<CircleFractalJigsaw.Loop> piece : jig.keptLoops(5, 4, TileShape.CIRCULAR, 120)) {
+        for (CircleFractalJigsaw.Loop loop : piece) {
+          // disc centre (5 + 14 * 4) = 61, radius 55
+          assertEquals(null, CircleFractalJigsaw.splitAtNeck(loop, 61, 61, 55), "seed " + seed);
+        }
+      }
+    }
+    String svg =
+        coaster(4242).exportSvgNoOverlap(5, 4, TileShape.CIRCULAR, 0, PanelShape.CIRCLE, 120);
+    assertTrue(svg.contains(" L "), "the neck is cut with a straight line");
+    assertEquals(21, coaster(4242).pieceCount(5, 4, TileShape.CIRCULAR, PanelShape.CIRCLE, 120));
+  }
+
+  @Test
+  void withoutARingNoPartJoinsTheFrame() {
+    CircleFractalJigsaw jig = coaster(7);
+    int all = 0;
+    for (List<CircleFractalJigsaw.Loop> piece : jig.loopsAbove(0, 4, TileShape.CIRCULAR, 120, 0)) {
+      all += piece.size();
+    }
+    // Without a ring there is no frame to join: every part is a piece, also the small ones.
+    assertEquals(all, jig.pieceCount(0, 4, TileShape.CIRCULAR, PanelShape.CIRCLE, 120));
+  }
+
+  /**
+   * The laser file has no open cut: each end point of a cut line meets at least one more cut line
+   * (two where a line continues, three where two pieces and the frame ring meet), so every piece
+   * and the frame ring are closed shapes. No edge is cut two times.
+   */
+  @Test
+  void coasterCutLinesAreClosedAndCutOnce() {
+    Pattern seg =
+        Pattern.compile(
+            "([MLA])\\s*(?:([-\\d.]+) [-\\d.]+ 0 [01],([01]) )?([-\\d.]+)[ ,]([-\\d.]+)");
+    for (int seed = 1; seed <= 20; seed++) {
+      String svg =
+          coaster(seed).exportSvgNoOverlap(5, 4, TileShape.CIRCULAR, 0, PanelShape.CIRCLE, 120);
+      Map<String, Integer> degree = new HashMap<>();
+      Set<String> edges = new HashSet<>();
+      Matcher paths = Pattern.compile(" d=\"([^\"]+)\"").matcher(svg);
+      while (paths.find()) {
+        String last = null;
+        String first = null;
+        Matcher m = seg.matcher(paths.group(1));
+        while (m.find()) {
+          String p = key(m.group(4), m.group(5));
+          if (m.group(1).equals("M")) {
+            last = p;
+            first = p;
+            continue;
+          }
+          // An arc and the same arc drawn the other way have opposite sweep flags.
+          String sweep = m.group(3) == null ? "L" : m.group(2) + "/" + m.group(3);
+          String back =
+              m.group(3) == null ? "L" : m.group(2) + "/" + (1 - Integer.parseInt(m.group(3)));
+          String edge =
+              last.compareTo(p) < 0 ? last + "|" + p + "|" + sweep : p + "|" + last + "|" + back;
+          if (!last.equals(p)) {
+            assertTrue(edges.add(edge), "edge cut two times, seed " + seed + ": " + edge);
+          }
+          degree.merge(last, 1, Integer::sum);
+          degree.merge(p, 1, Integer::sum);
+          last = p;
+        }
+        assertTrue(first != null);
+      }
+      for (Map.Entry<String, Integer> e : degree.entrySet()) {
+        assertTrue(e.getValue() >= 2, "open cut end at " + e.getKey() + ", seed " + seed);
+      }
+    }
+  }
+
+  private static String key(String x, String y) {
+    return Math.round(Double.parseDouble(x) * 1000)
+        + ","
+        + Math.round(Double.parseDouble(y) * 1000);
   }
 
   @Test

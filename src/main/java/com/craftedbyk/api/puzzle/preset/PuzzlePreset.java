@@ -9,9 +9,10 @@ import java.util.Optional;
 
 /**
  * The puzzles that customers can order (PLAN.md section 8.19). Each preset fixes the panel: the
- * grid, the border, the corners and, for the coaster, the diameter. All tiles are circular and 12
- * mm wide. The sizes come from the 300 x 500 mm plywood sheet: each size is a simple part of a
- * sheet, with the bottom part and the top part of each puzzle on the sheet.
+ * grid, the border, the corners and, for the coaster, the diameter. All tiles are circular. The
+ * squares and rectangles have 12 mm tiles; the coaster has 8 mm tiles. The sizes come from the 300
+ * x 500 mm plywood sheet: each size is a simple part of a sheet, with the bottom part and the top
+ * part of each puzzle on the sheet.
  *
  * <p>The tile ranges (minimum and maximum tiles in one piece) were measured with 200 seeds for each
  * size. The comments give the median piece count.
@@ -28,10 +29,11 @@ public enum PuzzlePreset {
   /** 290 x 242 mm, 1 puzzle a sheet. About 22 / 43 / 77 pieces. */
   RECTANGLE_LARGE(Shape.RECTANGLE, Size.LARGE, 23, 19, 7, 3800, 1, r(9, 21), r(5, 11), r(3, 7)),
   /**
-   * 120 mm round coaster, sold as a set of 2 with the same pattern. Expert only, about 19 pieces.
-   * The 9 x 9 grid fills the 108 mm disc inside the 6 mm ring.
+   * 120 mm round coaster, sold as a set of 2 with the same pattern. Expert only, about 20 pieces. 8
+   * mm tiles: the 14 x 14 grid (112 mm) covers the 110 mm disc inside the 5 mm ring. Edge parts
+   * smaller than one tile join the ring (see {@code CircleFractalJigsaw.sliverAreaMm2}).
    */
-  COASTER(Shape.COASTER, null, 9, 9, 6, 1800, 2, null, null, r(2, 6));
+  COASTER(Shape.COASTER, null, 14, 14, 5, 1800, 2, null, null, r(4, 12));
 
   /** The shape that the customer picks. */
   public enum Shape {
@@ -47,7 +49,12 @@ public enum PuzzlePreset {
     LARGE
   }
 
+  /** Tile radius of the squares and rectangles (12 mm tiles). */
   public static final double TILE_RADIUS_MM = 6.0;
+
+  /** Tile radius of the coaster (8 mm tiles). */
+  public static final double COASTER_TILE_RADIUS_MM = 4.0;
+
   public static final double CORNER_MM = 4.0;
   public static final double COASTER_DIAMETER_MM = 120.0;
 
@@ -118,6 +125,11 @@ public enum PuzzlePreset {
     return unitsPerItem;
   }
 
+  /** The tile radius in mm (half the tile width). */
+  public double tileRadius() {
+    return shape == Shape.COASTER ? COASTER_TILE_RADIUS_MM : TILE_RADIUS_MM;
+  }
+
   public boolean allows(Difficulty difficulty) {
     return tileRanges.containsKey(difficulty);
   }
@@ -145,7 +157,7 @@ public enum PuzzlePreset {
         nonDeterministic,
         ncols,
         nrows,
-        TILE_RADIUS_MM,
+        tileRadius(),
         frame,
         coaster ? 0 : CORNER_MM,
         range[0],
