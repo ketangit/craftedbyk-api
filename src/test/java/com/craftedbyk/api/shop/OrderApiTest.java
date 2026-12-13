@@ -68,7 +68,7 @@ class OrderApiTest extends ApiTestBase {
     browser
         .perform(post("/api/orders").contentType(MediaType.APPLICATION_JSON).content(CUSTOMER))
         .andExpect(jsonPath("$.totalCents").value(7000))
-        .andExpect(jsonPath("$.itemCount").value(1));
+        .andExpect(jsonPath("$.itemCount").value(2)); // one order line for each unit
   }
 
   @Test

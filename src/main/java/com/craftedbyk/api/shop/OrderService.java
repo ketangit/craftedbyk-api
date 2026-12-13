@@ -93,14 +93,18 @@ public class OrderService {
               .findById(item.productId())
               .orElseThrow(
                   () -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "unknown_product"));
+      // The unit's own seed (PLAN.md section 8.8). The order keeps the resolved spec, so the
+      // operator cuts this exact puzzle.
+      CustomPuzzleRequest.Choice choice =
+          json.readValue(item.customSpecJson(), CustomPuzzleRequest.class).resolve();
       return new OrderItem(
           product.getId(),
           product.getName(),
           product.getMaterial().name(),
           item.quantity(),
           product.getPriceCents(),
-          null,
-          1);
+          json.writeValueAsString(PuzzleRequest.of(choice.spec())),
+          choice.preset().unitsPerItem());
     }
     Material material = CartService.parseMaterial(item.material());
     CustomPuzzleRequest.Choice choice =

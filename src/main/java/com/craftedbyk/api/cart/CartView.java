@@ -10,8 +10,9 @@ public record CartView(List<Line> items, int itemCount, long subtotalCents) {
 
   /**
    * One cart line. {@code key} addresses it in {@code PATCH}/{@code DELETE /api/cart/items/{key}}.
-   * A custom line has its preset choice ({@code customPuzzle}), never the generator parameters.
-   * {@code unitsPerItem} is 2 for the coaster set.
+   * Each line has its preset choice ({@code customPuzzle}, with the seed), never the generator
+   * parameters. A {@code product} line is one unit of a catalog product with its own random seed.
+   * {@code unitsPerItem} is 2 for the coaster set. {@code refId} gives the preview PNG.
    */
   public record Line(
       String key,
@@ -23,5 +24,6 @@ public record CartView(List<Line> items, int itemCount, long subtotalCents) {
       long unitPriceCents,
       CustomPuzzleRequest customPuzzle,
       Integer pieceCount,
-      int unitsPerItem) {}
+      int unitsPerItem,
+      String refId) {}
 }

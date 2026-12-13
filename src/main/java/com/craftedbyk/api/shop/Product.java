@@ -1,7 +1,9 @@
 package com.craftedbyk.api.shop;
 
 import com.craftedbyk.api.puzzle.generator.PuzzleSpec;
-import com.craftedbyk.api.puzzle.generator.TileShape;
+import com.craftedbyk.api.puzzle.preset.CustomPuzzleRequest;
+import com.craftedbyk.api.puzzle.preset.Difficulty;
+import com.craftedbyk.api.puzzle.preset.PuzzlePreset;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -9,8 +11,10 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 /**
- * A curated, ready-to-order puzzle. Carries its generator spec so the storefront can render live
- * 2D/3D previews of the exact product.
+ * A catalog product: a preset at a fixed difficulty, with a fixed material and price. The showcase
+ * seed gives the picture on /shop and /product. Each unit that a customer orders gets its own
+ * random seed (PLAN.md section 8.8). The raw generator columns must agree with the preset
+ * (ShopApiTest).
  */
 @Entity
 @Table(name = "products")
@@ -41,41 +45,17 @@ public class Product {
   private int maxPieceSize;
   private String shape;
 
-  protected Product() {}
+  // the preset that the customer gets (PLAN.md section 8.19); the coaster has no size
+  @Enumerated(EnumType.STRING)
+  private PuzzlePreset.Shape presetShape;
 
-  public Product(
-      Long id,
-      String slug,
-      String name,
-      String description,
-      Material material,
-      long priceCents,
-      double seed,
-      int ncols,
-      int nrows,
-      double tileRadius,
-      double frame,
-      double frameCorner,
-      int minPieceSize,
-      int maxPieceSize,
-      String shape) {
-    this.id = id;
-    this.storefront = Storefront.CRAFTEDBYK;
-    this.slug = slug;
-    this.name = name;
-    this.description = description;
-    this.material = material;
-    this.priceCents = priceCents;
-    this.seed = seed;
-    this.ncols = ncols;
-    this.nrows = nrows;
-    this.tileRadius = tileRadius;
-    this.frame = frame;
-    this.frameCorner = frameCorner;
-    this.minPieceSize = minPieceSize;
-    this.maxPieceSize = maxPieceSize;
-    this.shape = shape;
-  }
+  @Enumerated(EnumType.STRING)
+  private PuzzlePreset.Size presetSize;
+
+  @Enumerated(EnumType.STRING)
+  private Difficulty difficulty;
+
+  protected Product() {}
 
   public Long getId() {
     return id;
@@ -142,18 +122,26 @@ public class Product {
     return shape;
   }
 
-  /** The generator input of this product (a square panel). */
+  /** The preset of this product. */
+  public PuzzlePreset preset() {
+    return PuzzlePreset.find(presetShape, presetSize)
+        .orElseThrow(() -> new IllegalStateException("product " + id + " has no preset"));
+  }
+
+  public Difficulty getDifficulty() {
+    return difficulty;
+  }
+
+  /**
+   * The preset choice with a seed. The cart gives each unit a new random seed (PLAN.md section
+   * 8.8).
+   */
+  public CustomPuzzleRequest.Choice choice(double seed) {
+    return new CustomPuzzleRequest.Choice(preset(), difficulty, seed, false);
+  }
+
+  /** The generator input of the showcase puzzle (the picture on /shop and /product). */
   public PuzzleSpec toSpec() {
-    return new PuzzleSpec(
-        seed,
-        false,
-        ncols,
-        nrows,
-        tileRadius,
-        frame,
-        frameCorner,
-        minPieceSize,
-        maxPieceSize,
-        TileShape.valueOf(shape));
+    return choice(seed).spec();
   }
 }

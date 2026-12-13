@@ -22,7 +22,10 @@ public class OrderItem {
   private long unitPriceCents;
 
   @Column(length = 2000)
-  private String customSpecJson; // resolved generator spec (PuzzleRequest JSON) for custom puzzles
+  private String
+      customSpecJson; // resolved generator spec (PuzzleRequest JSON); each catalog unit has its own
+
+  // seed
 
   private int unitsPerItem; // 2 for the coaster set: the operator cuts the file two times
 

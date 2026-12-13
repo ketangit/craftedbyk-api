@@ -3,6 +3,7 @@ package com.craftedbyk.api.cart;
 import com.craftedbyk.api.puzzle.generator.PuzzleSpec;
 import com.craftedbyk.api.puzzle.preset.CustomPuzzleRequest;
 import com.craftedbyk.api.puzzle.preset.PuzzlePreset;
+import com.craftedbyk.api.puzzle.ref.RefIds;
 import com.craftedbyk.api.puzzle.service.PricingService;
 import com.craftedbyk.api.puzzle.service.PuzzleService;
 import com.craftedbyk.api.shop.Material;
@@ -11,6 +12,7 @@ import com.craftedbyk.api.shop.ProductRepository;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -31,6 +33,10 @@ import tools.jackson.databind.ObjectMapper;
  * server-computed {@code item_key}, so catalog products and custom puzzles share one table. No
  * prices are stored: they are computed on read, and recomputed from scratch when an order is
  * placed.
+ *
+ * <p>Each unit of a catalog product is its own line (quantity 1) with its own random seed, so no
+ * two customers get the same puzzle as the shop picture (PLAN.md section 8.8). A custom puzzle from
+ * the designer keeps the seed that the customer chose; its quantity gives copies of it.
  */
 @Service
 public class CartService {
@@ -43,7 +49,9 @@ public class CartService {
   private final PuzzleService puzzles;
   private final PricingService pricing;
   private final ObjectMapper json;
+  private final RefIds refIds;
   private final Clock clock;
+  private final SecureRandom random = new SecureRandom();
 
   public CartService(
       JdbcClient jdbc,
@@ -51,12 +59,14 @@ public class CartService {
       PuzzleService puzzles,
       PricingService pricing,
       ObjectMapper json,
+      RefIds refIds,
       Clock clock) {
     this.jdbc = jdbc;
     this.products = products;
     this.puzzles = puzzles;
     this.pricing = pricing;
     this.json = json;
+    this.refIds = refIds;
     this.clock = clock;
   }
 
@@ -108,26 +118,38 @@ public class CartService {
     return new CartView(List.copyOf(lines), count, subtotal);
   }
 
-  /** Adds an item, or sets its quantity if the same item is already in the cart. */
+  /**
+   * Adds the resolved lines. A custom line that is already in the cart gets the new quantity. Each
+   * catalog unit is a new line.
+   */
   @Transactional
-  public void put(byte[] sessionHash, StoredItem item) {
-    int updated =
-        jdbc.sql("update cart_item set quantity = ? where session_id_hash = ? and item_key = ?")
-            .param(item.quantity())
-            .param(sessionHash)
-            .param(item.key())
-            .update();
-    if (updated > 0) {
-      return;
-    }
+  public void put(byte[] sessionHash, List<StoredItem> items) {
     int lines =
         jdbc.sql("select count(*) from cart_item where session_id_hash = ?")
             .param(sessionHash)
             .query(Integer.class)
             .single();
-    if (lines >= MAX_LINES) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "cart_full");
+    for (StoredItem item : items) {
+      if (!update(sessionHash, item)) {
+        if (lines >= MAX_LINES) {
+          throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "cart_full");
+        }
+        insert(sessionHash, item);
+        lines++;
+      }
     }
+  }
+
+  private boolean update(byte[] sessionHash, StoredItem item) {
+    return jdbc.sql("update cart_item set quantity = ? where session_id_hash = ? and item_key = ?")
+            .param(item.quantity())
+            .param(sessionHash)
+            .param(item.key())
+            .update()
+        > 0;
+  }
+
+  private void insert(byte[] sessionHash, StoredItem item) {
     jdbc.sql(
             "insert into cart_item (session_id_hash, item_key, product_id, material, custom_spec_json,"
                 + " piece_count, quantity, added_at) values (?, ?, ?, ?, ?, ?, ?, ?)")
@@ -142,11 +164,28 @@ public class CartService {
         .update();
   }
 
-  /** Sets a line's quantity (0 removes it). Returns false if the line doesn't exist. */
+  /**
+   * Sets a line's quantity (0 removes it). Returns false if the line doesn't exist. A catalog line
+   * is one unique puzzle: its quantity can only be 1 ({@code 400 quantity_fixed} for more).
+   */
   @Transactional
   public boolean setQuantity(byte[] sessionHash, String key, int quantity) {
     if (quantity <= 0) {
       return remove(sessionHash, key);
+    }
+    if (quantity > 1) {
+      boolean product =
+          jdbc.sql(
+                      "select count(*) from cart_item where session_id_hash = ? and item_key = ?"
+                          + " and product_id is not null")
+                  .param(sessionHash)
+                  .param(key)
+                  .query(Integer.class)
+                  .single()
+              > 0;
+      if (product) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "quantity_fixed");
+      }
     }
     return jdbc.sql("update cart_item set quantity = ? where session_id_hash = ? and item_key = ?")
             .param(Math.min(quantity, 50))
@@ -171,24 +210,36 @@ public class CartService {
   }
 
   /**
-   * Turns a request into a validated row: the product exists, or the custom spec is valid and
-   * seeded (this runs the generator once to count pieces).
+   * Turns a request into validated rows: one line for each unit of a catalog product, each with a
+   * new random seed, or one line for a custom puzzle that is valid and seeded. This runs the
+   * generator once for each line to count pieces.
    */
-  public StoredItem resolve(CartItemRequest request) {
+  public List<StoredItem> resolve(CartItemRequest request) {
     if (request.productId() != null) {
       Product product =
           products
               .findById(request.productId())
               .orElseThrow(
                   () -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "unknown_product"));
+      if (request.quantity() > MAX_LINES) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "cart_full");
+      }
       String material = product.getMaterial().name(); // catalog products have a fixed material
-      return new StoredItem(
-          key("product:" + product.getId()),
-          product.getId(),
-          material,
-          null,
-          null,
-          request.quantity());
+      List<StoredItem> units = new ArrayList<>();
+      for (int i = 0; i < request.quantity(); i++) {
+        long seed = random.nextLong(RefIds.MAX_SEED + 1); // a ref ID holds an unsigned 32-bit seed
+        CustomPuzzleRequest.Choice choice = product.choice(seed);
+        int pieces = puzzles.generate(choice.spec()).pieceCount();
+        units.add(
+            new StoredItem(
+                key("product:" + product.getId() + ":" + seed),
+                product.getId(),
+                material,
+                json.writeValueAsString(choice.canonical(seed)),
+                pieces,
+                1));
+      }
+      return units;
     }
     if (request.customPuzzle() != null) {
       Material material = parseMaterial(request.material());
@@ -199,13 +250,14 @@ public class CartService {
       }
       int pieces = puzzles.generate(choice.spec()).pieceCount();
       String specJson = json.writeValueAsString(choice.canonical(choice.seed()));
-      return new StoredItem(
-          key("custom:" + specJson + ":" + material.name()),
-          null,
-          material.name(),
-          specJson,
-          pieces,
-          request.quantity());
+      return List.of(
+          new StoredItem(
+              key("custom:" + specJson + ":" + material.name()),
+              null,
+              material.name(),
+              specJson,
+              pieces,
+              request.quantity()));
     }
     throw new ResponseStatusException(
         HttpStatus.BAD_REQUEST, "cart item needs a productId or a customPuzzle");
@@ -213,21 +265,7 @@ public class CartService {
 
   private CartView.Line toLine(StoredItem item) {
     if (item.productId() != null) {
-      return products
-          .findById(item.productId())
-          .map(p ->
-              new CartView.Line(
-                  item.key(),
-                  "product",
-                  p.getId(),
-                  p.getName(),
-                  p.getMaterial().name(),
-                  item.quantity(),
-                  p.getPriceCents(),
-                  null,
-                  null,
-                  1))
-          .orElse(null);
+      return products.findById(item.productId()).map(p -> productLine(item, p)).orElse(null);
     }
     CustomPuzzleRequest.Choice choice =
         json.readValue(item.customSpecJson(), CustomPuzzleRequest.class).resolve();
@@ -243,7 +281,26 @@ public class CartService {
         pricing.priceCents(choice.preset(), choice.difficulty(), material),
         choice.canonical(choice.seed()),
         pieces,
-        choice.preset().unitsPerItem());
+        choice.preset().unitsPerItem(),
+        refIds.encode(choice.spec(), material).orElse(null));
+  }
+
+  /** A catalog unit: the product name and price, with the puzzle of its own seed. */
+  private CartView.Line productLine(StoredItem item, Product p) {
+    CustomPuzzleRequest.Choice choice =
+        json.readValue(item.customSpecJson(), CustomPuzzleRequest.class).resolve();
+    return new CartView.Line(
+        item.key(),
+        "product",
+        p.getId(),
+        p.getName(),
+        p.getMaterial().name(),
+        item.quantity(),
+        p.getPriceCents(),
+        choice.canonical(choice.seed()),
+        item.pieceCount(),
+        choice.preset().unitsPerItem(),
+        refIds.encode(choice.spec(), p.getMaterial()).orElse(null));
   }
 
   /**
