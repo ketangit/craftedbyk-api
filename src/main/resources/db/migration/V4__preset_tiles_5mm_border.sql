@@ -1,5 +1,5 @@
 -- Presets with a 5 mm border on every size (PLAN.md section 8.19): 8.25 mm tiles on Square Small,
--- 9.875 mm tiles on Square Medium and 10 mm tiles on the other squares and rectangles. The catalog products move to the new presets.
+-- 7.9 mm tiles on Square Medium and 10 mm tiles on the other squares and rectangles. The catalog products move to the new presets.
 -- The prices do not change.
 
 -- Dragon Classic: Square Large (240 mm, 23 x 23 tiles of 10 mm), Hard (7 to 16 tiles).

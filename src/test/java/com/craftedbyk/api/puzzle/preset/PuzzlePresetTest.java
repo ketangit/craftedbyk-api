@@ -22,7 +22,7 @@ class PuzzlePresetTest {
   @ParameterizedTest
   @CsvSource({
     "SQUARE_SMALL,     142, 142, 4.125",
-    "SQUARE_MEDIUM,    168, 168, 4.9375",
+    "SQUARE_MEDIUM,    168, 168, 3.95",
     "SQUARE_LARGE,     240, 240, 5",
     "RECTANGLE_MEDIUM, 140, 240, 5",
     "RECTANGLE_LARGE,  290, 240, 5",
@@ -78,8 +78,8 @@ class PuzzlePresetTest {
     "SQUARE_SMALL,     HARD,   11, 14",
     "SQUARE_SMALL,     EXPERT, 22, 26",
     "SQUARE_MEDIUM,    EASY,    9, 11",
-    "SQUARE_MEDIUM,    HARD,   20, 23",
-    "SQUARE_MEDIUM,    EXPERT, 39, 44",
+    "SQUARE_MEDIUM,    HARD,   19, 23",
+    "SQUARE_MEDIUM,    EXPERT, 37, 42",
     "SQUARE_LARGE,     EASY,   17, 20",
     "SQUARE_LARGE,     HARD,   33, 38",
     "SQUARE_LARGE,     EXPERT, 60, 67",
