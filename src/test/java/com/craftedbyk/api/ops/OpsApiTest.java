@@ -1,7 +1,6 @@
 package com.craftedbyk.api.ops;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.startsWith;
@@ -15,9 +14,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.craftedbyk.api.ApiTestBase;
 import com.craftedbyk.api.TestBrowser;
-import com.craftedbyk.api.puzzle.api.PuzzleRequest;
-import com.craftedbyk.api.puzzle.generator.TileShape;
+import com.craftedbyk.api.puzzle.preset.Difficulty;
+import com.craftedbyk.api.puzzle.preset.PuzzlePreset;
 import com.craftedbyk.api.puzzle.ref.RefIds;
+import com.craftedbyk.api.shop.Material;
 import com.jayway.jsonpath.JsonPath;
 import java.net.URI;
 import java.util.List;
@@ -75,6 +75,17 @@ class OpsApiTest extends ApiTestBase {
        "tileRadius":6.0,"frame":6.0,"frameCorner":4.0,
        "minPieceSize":4,"maxPieceSize":12,"shape":"CIRCULAR"}
       """;
+
+  /** The coaster preset as raw parameters: it has a ref ID. */
+  static final String COASTER_SPEC =
+      """
+      {"seed":42,"nonDeterministic":false,"ncols":14,"nrows":14,
+       "tileRadius":4.0,"frame":5.0,"frameCorner":0.0,
+       "minPieceSize":4,"maxPieceSize":12,"shape":"CIRCULAR",
+       "panelShape":"CIRCLE","panelDiameter":120.0}
+      """;
+
+  private static final String REF_BASE = "HTTPS://CRAFTEDBYK.COM/R/";
 
   private TestBrowser operator;
 
@@ -265,28 +276,43 @@ class OpsApiTest extends ApiTestBase {
     operator.withoutCsrfHeader().perform(post("/api/ops/logout")).andExpect(status().isForbidden());
   }
 
+  private String coasterRefId(Material material) {
+    return refIds
+        .encode(PuzzlePreset.COASTER.spec(Difficulty.EXPERT, 42, false), material)
+        .orElseThrow();
+  }
+
   @Test
   void operatorReadsARefIdAndGetsTheGeometry() throws Exception {
-    String refId =
-        refIds.encode(
-            new PuzzleRequest(
-                    42, false, 8, 8, 6.0, null, 6, 4, 4, 12, TileShape.CIRCULAR, null, null)
-                .toSpec());
+    String refId = coasterRefId(Material.BIRCH_PLY);
     operator
         .perform(get("/api/ops/ref/" + refId))
         .andExpect(status().isOk())
         .andExpect(header().string("Cache-Control", "private, no-store"))
         .andExpect(jsonPath("$.params.seed").value(42.0))
-        .andExpect(jsonPath("$.params.ncols").value(8))
-        .andExpect(jsonPath("$.refUrl").value("https://craftedbyk.com/ref?" + refId));
+        .andExpect(jsonPath("$.params.ncols").value(14))
+        .andExpect(jsonPath("$.material").value("BIRCH_PLY"))
+        .andExpect(jsonPath("$.refUrl").value(REF_BASE + refId));
     operator.perform(get("/api/ops/ref/not-a-ref-id-at-all")).andExpect(status().isNotFound());
+    // The geometry of preset parameters carries the colored ref ID.
+    String colored = coasterRefId(Material.BIRCH_PLY_COLORED);
+    operator
+        .perform(
+            post("/api/ops/puzzle/geometry")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(COASTER_SPEC))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.refId").value(colored))
+        .andExpect(jsonPath("$.refUrl").value(REF_BASE + colored))
+        .andExpect(jsonPath("$.frameColor").value("#4A3526"));
+    // Raw parameters that are not a preset have no ref ID.
     operator
         .perform(
             post("/api/ops/puzzle/geometry").contentType(MediaType.APPLICATION_JSON).content(SPEC))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.pieceCount").value(5))
-        .andExpect(jsonPath("$.refId").value(refId))
-        .andExpect(jsonPath("$.refUrl").value("https://craftedbyk.com/ref?" + refId))
+        .andExpect(jsonPath("$.refId").doesNotExist())
+        .andExpect(jsonPath("$.refUrl").doesNotExist())
         .andExpect(jsonPath("$.piecePaths", hasSize(5)))
         .andExpect(jsonPath("$.pieceColors", hasSize(5)))
         .andExpect(jsonPath("$.pieceColors[0]", matchesPattern("^#[0-9A-F]{6}$")))
@@ -296,26 +322,10 @@ class OpsApiTest extends ApiTestBase {
 
   @Test
   void operatorGetsALightBurnSvgWithTheRefQr() throws Exception {
-    String refId =
-        refIds.encode(
-            new com.craftedbyk.api.puzzle.api.PuzzleRequest(
-                    42,
-                    false,
-                    8,
-                    8,
-                    6.0,
-                    null,
-                    6,
-                    4,
-                    4,
-                    12,
-                    com.craftedbyk.api.puzzle.generator.TileShape.CIRCULAR,
-                    null,
-                    null)
-                .toSpec());
+    String refId = coasterRefId(Material.BIRCH_PLY_COLORED);
     String svg =
         operator
-            .perform(svgRequest(SPEC))
+            .perform(svgRequest(COASTER_SPEC))
             .andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith("image/svg+xml"))
             .andExpect(
@@ -328,11 +338,32 @@ class OpsApiTest extends ApiTestBase {
             .getResponse()
             .getContentAsString();
     assertThat(svg)
-        .contains("<desc>https://craftedbyk.com/ref?" + refId + "</desc>")
+        .contains("<desc>" + REF_BASE + refId + "</desc>")
+        .contains("<path id=\"qr\"")
         .contains("<g id=\"pieces-color\"")
         .contains("<g id=\"bottom-engrave\"")
         .contains("<g id=\"bottom-cut\"")
         .contains("<g id=\"cut\">");
+  }
+
+  @Test
+  void rawParametersGiveAnSvgWithoutAQrCode() throws Exception {
+    String svg =
+        operator
+            .perform(svgRequest(SPEC))
+            .andExpect(status().isOk())
+            .andExpect(
+                header()
+                    .string(
+                        "Content-Disposition", "attachment; filename=\"craftedbyk-seed-42.svg\""))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    assertThat(svg)
+        .doesNotContain("<desc>")
+        .doesNotContain("id=\"qr\"")
+        .contains("id=\"k-mark\"")
+        .contains("id=\"wordmark\"");
   }
 
   @Test
@@ -402,14 +433,16 @@ class OpsApiTest extends ApiTestBase {
             .andExpect(jsonPath("$.items[0].params.maxPieceSize").value(12))
             .andExpect(jsonPath("$.items[1].unitsPerItem").value(1))
             .andExpect(jsonPath("$.items[1].params.shape").exists())
-            .andExpect(jsonPath("$.items[0].refUrl", startsWith("https://craftedbyk.com/ref?")))
-            .andExpect(jsonPath("$.items[1].refUrl", containsString("ref?")))
+            .andExpect(jsonPath("$.items[0].refUrl", startsWith(REF_BASE)))
+            .andExpect(jsonPath("$.items[1].refUrl", startsWith(REF_BASE)))
             .andReturn()
             .getResponse()
             .getContentAsString();
     String refId = JsonPath.read(body, "$.items[0].refId");
-    assertThat(refIds.decode(refId)).isPresent();
-    assertThat(refIds.decode(refId).orElseThrow().panelShape.name()).isEqualTo("CIRCLE");
+    RefIds.Ref ref = refIds.decode(refId).orElseThrow();
+    assertThat(ref.spec().panelShape.name()).isEqualTo("CIRCLE");
+    // The ref ID keeps the material of the order line.
+    assertThat(ref.material()).isEqualTo(Material.BIRCH_PLY);
   }
 
   @Test

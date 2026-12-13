@@ -1,6 +1,7 @@
 package com.craftedbyk.api.puzzle.preset;
 
 import com.craftedbyk.api.puzzle.generator.PuzzleSpec;
+import com.craftedbyk.api.puzzle.ref.RefIds;
 import java.util.Locale;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -46,7 +47,8 @@ public record CustomPuzzleRequest(
   public Choice resolve() {
     boolean random = Boolean.TRUE.equals(nonDeterministic);
     double seedValue = seed == null ? 0 : seed;
-    if ((!random && seed == null) || !Double.isFinite(seedValue)) {
+    // The ref ID keeps the seed as an unsigned 32-bit number (RefIds.isSeed).
+    if (!random && (seed == null || !RefIds.isSeed(seedValue))) {
       throw bad("invalid_seed");
     }
     PuzzlePreset.Shape s = parse(PuzzlePreset.Shape.class, shape, "unknown_preset");

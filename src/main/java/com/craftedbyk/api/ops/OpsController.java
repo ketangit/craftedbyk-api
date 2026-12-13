@@ -9,6 +9,7 @@ import com.craftedbyk.api.puzzle.ref.RefIds;
 import com.craftedbyk.api.puzzle.service.GeneratedPuzzle;
 import com.craftedbyk.api.puzzle.service.PuzzleService;
 import com.craftedbyk.api.shop.CustomerOrder;
+import com.craftedbyk.api.shop.Material;
 import com.craftedbyk.api.shop.OrderItem;
 import com.craftedbyk.api.shop.OrderRepository;
 import com.craftedbyk.api.shop.Product;
@@ -94,7 +95,7 @@ public class OpsController {
 
   /**
    * One order line. {@code unitsPerItem} is 2 for the coaster set: cut the file {@code quantity x
-   * unitsPerItem} times.
+   * unitsPerItem} times. {@code refId} and {@code refUrl} are null for a line that is not a preset.
    */
   public record OpsLine(
       String name,
@@ -127,7 +128,7 @@ public class OpsController {
         order.getItems().stream()
             .map(item -> {
               PuzzleSpec spec = specOf(item);
-              String refId = refIds.encode(spec);
+              String refId = refId(spec, material(item.getMaterial()));
               return new OpsLine(
                   item.getName(),
                   item.getMaterial(),
@@ -135,7 +136,7 @@ public class OpsController {
                   item.getUnitsPerItem(),
                   Params.of(spec),
                   refId,
-                  props.refBaseUrl() + refId);
+                  refUrl(refId));
             })
             .toList();
     return ResponseEntity.ok()
@@ -149,23 +150,24 @@ public class OpsController {
                 lines));
   }
 
-  /** The parameters of a ref ID. The browser cannot read a v2 ID, so {@code /ops} asks here. */
-  public record OpsRef(String refId, String refUrl, Params params) {}
+  /** The puzzle of a ref ID. The browser cannot read an ID, so {@code /ops} asks here. */
+  public record OpsRef(String refId, String refUrl, String material, Params params) {}
 
   @GetMapping("/ref/{refId}")
   public ResponseEntity<OpsRef> ref(@PathVariable String refId) {
-    PuzzleSpec spec =
+    RefIds.Ref ref =
         refIds
             .decode(refId)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "ref_not_found"));
     return ResponseEntity.ok()
         .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
-        .body(new OpsRef(refId, props.refBaseUrl() + refId, Params.of(spec)));
+        .body(new OpsRef(refId, refUrl(refId), ref.material().name(), Params.of(ref.spec())));
   }
 
   /**
    * Piece and frame paths for the operator preview, with the colors (the palette is only in the
-   * API). Customers get only the watermarked PNG.
+   * API). Customers get only the watermarked PNG. {@code refId} and {@code refUrl} are null when
+   * the parameters are not a preset.
    */
   public record OpsGeometry(
       String refId,
@@ -185,13 +187,13 @@ public class OpsController {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "seed_required");
     }
     GeneratedPuzzle puzzle = puzzles.generate(spec);
-    String refId = refIds.encode(spec);
+    String refId = refId(spec, Material.BIRCH_PLY_COLORED);
     return ResponseEntity.ok()
         .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
         .body(
             new OpsGeometry(
                 refId,
-                props.refBaseUrl() + refId,
+                refUrl(refId),
                 spec.widthMm(),
                 spec.heightMm(),
                 puzzle.pieceCount(),
@@ -201,22 +203,41 @@ public class OpsController {
                 CircleFractalJigsaw.BARK_BROWN));
   }
 
-  /** One LightBurn-ready SVG: bottom part (outline, QR code, K mark, wordmark) and the puzzle. */
+  /**
+   * One LightBurn-ready SVG: bottom part (outline, QR code, K mark, wordmark) and the puzzle. A
+   * puzzle that is not a preset has no ref ID, so its bottom part has no QR code.
+   */
   @PostMapping("/puzzle.svg")
   public ResponseEntity<String> svg(@Valid @RequestBody PuzzleRequest request) {
     PuzzleSpec spec = request.toSpec();
     if (spec.nonDeterministic) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "seed_required");
     }
-    String refId = refIds.encode(spec);
+    String refId = refId(spec, Material.BIRCH_PLY_COLORED);
     GeneratedPuzzle puzzle = puzzles.generate(spec);
+    String name = refId != null ? refId : "seed-" + Math.round(puzzle.seedUsed());
     return ResponseEntity.ok()
         .header(
-            HttpHeaders.CONTENT_DISPOSITION,
-            "attachment; filename=\"craftedbyk-" + refId + ".svg\"")
+            HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"craftedbyk-" + name + ".svg\"")
         .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
         .contentType(MediaType.valueOf("image/svg+xml"))
-        .body(OpsSvgRenderer.render(puzzle, props.refBaseUrl() + refId));
+        .body(OpsSvgRenderer.render(puzzle, refUrl(refId)));
+  }
+
+  /** The ref ID of a preset puzzle, or null for raw parameters. */
+  private String refId(PuzzleSpec spec, Material material) {
+    return material == null ? null : refIds.encode(spec, material).orElse(null);
+  }
+
+  private String refUrl(String refId) {
+    return refId == null ? null : props.refBaseUrl() + refId;
+  }
+
+  private static Material material(String name) {
+    for (Material m : Material.values()) {
+      if (m.name().equals(name)) return m;
+    }
+    return null;
   }
 
   private PuzzleSpec specOf(OrderItem item) {

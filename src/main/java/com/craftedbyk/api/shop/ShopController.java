@@ -68,7 +68,10 @@ public class ShopController {
             k -> {
               GeneratedPuzzle puzzle = puzzles.generate(spec);
               return new Generated(
-                  spec.widthMm(), spec.heightMm(), puzzle.pieceCount(), refIds.encode(spec));
+                  spec.widthMm(),
+                  spec.heightMm(),
+                  puzzle.pieceCount(),
+                  refIds.encode(spec, p.getMaterial()).orElse(null));
             });
     return new ProductView(
         p.getId(),

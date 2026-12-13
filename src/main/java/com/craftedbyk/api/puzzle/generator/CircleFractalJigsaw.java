@@ -484,6 +484,8 @@ public final class CircleFractalJigsaw {
    * Vivid acrylic interior colours, high adjacent contrast. The only copy of the palette: the
    * website gets the piece colours from the API. The paints are listed in docs/COLORS.md
    */
+  // Part of ref catalog revision 1 (RefCatalog): engraved QR codes give these colors in this
+  // order. A change needs a new revision that keeps this list for revision 1.
   private static final String[] ACRYLIC_PIECE_COLORS = {
     "#F7831A", "#2EB24A", "#2350B5", "#FFD21A", "#7B2D8E", "#1BB6C1", "#D61F3A", "#A6CE39",
     "#D43F7C", "#1487A6", "#A6477F", "#4FD1C5", "#8A2F4A", "#20308F", "#E22128"

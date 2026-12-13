@@ -1,49 +1,61 @@
 package com.craftedbyk.api.puzzle.ref;
 
 import com.craftedbyk.api.puzzle.generator.PuzzleSpec;
+import com.craftedbyk.api.shop.Material;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
-import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 import javax.crypto.Cipher;
 import javax.crypto.Mac;
-import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Component;
 
 /**
- * Ref ID format v2: the opaque ID in the {@code /ref?<id>} link and the QR code. Only the API can
- * read it, so the link does not show the generator parameters.
+ * The ref ID (format 1): the short opaque ID in the {@code /r/<id>} link and the QR code that is
+ * engraved on each puzzle. It needs no database: it is one AES-256 block that only the API can
+ * read.
  *
  * <pre>
- * byte 0      version = 2
- * byte 1      key number n (app.refid.keys.n)
- * bytes 2-13  nonce = first 12 bytes of HMAC-SHA256(nonce key, record)
- * rest        AES-256-GCM(encryption key, nonce, aad = bytes 0-1) of the record, 16-byte tag
+ * byte 0       format = 1
+ * byte 1       catalog revision ({@link RefCatalog})
+ * byte 2       entry number: the preset and difficulty in that revision
+ * byte 3       material number ({@link RefCatalog#MATERIALS})
+ * bytes 4-7    seed, unsigned 32-bit, big-endian
+ * bytes 8-15   zero
  * </pre>
  *
- * The record is the {@link RefCode} parameter record. The nonce comes from the record (synthetic
- * IV), so the same puzzle always gets the same ID; the decoder checks it again, so each puzzle has
- * exactly one valid ID. The nonce key and the encryption key are derived from key n with
- * HMAC-SHA256. The ID is base64url without padding.
+ * The block is encrypted with AES-256 as one block (a keyed permutation), so the same puzzle always
+ * gets the same ID and each puzzle has exactly one ID. A changed or made-up ID decrypts to random
+ * bytes; the 8 zero bytes (64 bits) and the known values reject it. The ID is the 16 bytes in
+ * base32 (RFC 4648, upper case, no padding): 26 characters, all in the QR alphanumeric set. The ID
+ * has no key number: {@link #decode} tries each key, newest first.
  */
 @Component
 @EnableConfigurationProperties(RefIdProperties.class)
 public class RefIds {
 
-  public static final int VERSION = 2;
+  public static final int FORMAT = 1;
+  public static final int LENGTH = 26;
 
-  private static final Pattern ID_FORMAT = Pattern.compile("^[A-Za-z0-9_-]{40,200}$");
-  private static final int NONCE = 12;
-  private static final int TAG_BITS = 128;
+  /** The largest seed that an ID can keep. */
+  public static final long MAX_SEED = 0xFFFF_FFFFL;
 
-  private final TreeMap<Integer, Keys> keys = new TreeMap<>();
+  private static final Pattern ID_FORMAT = Pattern.compile("^[A-Z2-7]{26}$");
+  private static final String BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  private static final int BLOCK = 16;
+
+  /** A decoded ID: the generator input and the material. */
+  public record Ref(PuzzleSpec spec, Material material) {}
+
+  /** Key number to the AES key; the highest number makes new IDs. */
+  private final TreeMap<Integer, SecretKeySpec> keys = new TreeMap<>();
 
   public RefIds(RefIdProperties props) {
     for (Map.Entry<Integer, String> e : props.keys().entrySet()) {
@@ -56,71 +68,108 @@ public class RefIds {
         throw new IllegalStateException("ref ID key " + n + " is not base64");
       }
       if (raw.length != 32) throw new IllegalStateException("ref ID key " + n + " is not 256 bits");
-      keys.put(
-          n, new Keys(derive(raw, "craftedbyk refid nonce"), derive(raw, "craftedbyk refid enc")));
+      byte[] aes = hmac(raw, "craftedbyk ref id format 1".getBytes(StandardCharsets.US_ASCII));
+      keys.put(n, new SecretKeySpec(aes, "AES"));
       Arrays.fill(raw, (byte) 0);
+      Arrays.fill(aes, (byte) 0);
     }
     // Fail closed: without a key the API cannot make or read a ref ID, so it does not start.
     if (keys.isEmpty()) throw new IllegalStateException("app.refid.keys is empty (REFID_KEY_1)");
   }
 
-  /** The v2 ID of a deterministic spec, made with the highest key number. */
-  public String encode(PuzzleSpec spec) {
-    byte[] record = RefCode.toRecord(spec);
-    int n = keys.lastKey();
-    Keys k = keys.get(n);
-    byte[] head = {(byte) VERSION, (byte) n};
-    byte[] nonce = Arrays.copyOf(hmac(k.nonce(), record), NONCE);
-    byte[] sealed = gcm(Cipher.ENCRYPT_MODE, k.enc(), nonce, head, record);
-    byte[] id = new byte[2 + NONCE + sealed.length];
-    System.arraycopy(head, 0, id, 0, 2);
-    System.arraycopy(nonce, 0, id, 2, NONCE);
-    System.arraycopy(sealed, 0, id, 2 + NONCE, sealed.length);
-    return Base64.getUrlEncoder().withoutPadding().encodeToString(id);
+  /**
+   * The ID of a preset puzzle in a material. Empty if the spec is not a preset of the current
+   * catalog revision (for example raw parameters on {@code /api/ops}), or if the seed is not a
+   * whole number from 0 to {@link #MAX_SEED}.
+   */
+  public Optional<String> encode(PuzzleSpec spec, Material material) {
+    if (spec.nonDeterministic) {
+      throw new IllegalArgumentException("encode the resolved seed, not a non-deterministic spec");
+    }
+    int materialNumber = RefCatalog.MATERIALS.indexOf(material);
+    if (materialNumber < 0 || !isSeed(spec.seed)) return Optional.empty();
+    Optional<Integer> entry = RefCatalog.find(spec);
+    if (entry.isEmpty()) return Optional.empty();
+    long seed = (long) spec.seed;
+    byte[] block = new byte[BLOCK];
+    block[0] = (byte) FORMAT;
+    block[1] = (byte) RefCatalog.CURRENT;
+    block[2] = (byte) (int) entry.get();
+    block[3] = (byte) materialNumber;
+    block[4] = (byte) (seed >>> 24);
+    block[5] = (byte) (seed >>> 16);
+    block[6] = (byte) (seed >>> 8);
+    block[7] = (byte) seed;
+    return Optional.of(base32(aes(Cipher.ENCRYPT_MODE, keys.lastEntry().getValue(), block)));
   }
 
-  /** The spec of a v2 ID. Empty for any ID that this API did not make. */
-  public Optional<PuzzleSpec> decode(String id) {
+  /** The puzzle of an ID. Empty for any ID that this API did not make. */
+  public Optional<Ref> decode(String id) {
     if (id == null || !ID_FORMAT.matcher(id).matches()) return Optional.empty();
-    byte[] b;
-    try {
-      b = Base64.getUrlDecoder().decode(id);
-    } catch (IllegalArgumentException e) {
-      return Optional.empty();
+    byte[] sealed = unbase32(id);
+    if (sealed == null) return Optional.empty();
+    for (SecretKeySpec key : keys.descendingMap().values()) {
+      Optional<Ref> ref = read(aes(Cipher.DECRYPT_MODE, key, sealed));
+      if (ref.isPresent()) return ref;
     }
-    // Canonical only: the last character must not carry extra bits.
-    if (!Base64.getUrlEncoder().withoutPadding().encodeToString(b).equals(id)) {
-      return Optional.empty();
-    }
-    if (b.length < 2 + NONCE + TAG_BITS / 8 + 4 || (b[0] & 0xff) != VERSION) {
-      return Optional.empty();
-    }
-    Keys k = keys.get(b[1] & 0xff);
-    if (k == null) return Optional.empty();
-    byte[] head = Arrays.copyOf(b, 2);
-    byte[] nonce = Arrays.copyOfRange(b, 2, 2 + NONCE);
-    byte[] record;
-    try {
-      record =
-          gcm(
-              Cipher.DECRYPT_MODE,
-              k.enc(),
-              nonce,
-              head,
-              Arrays.copyOfRange(b, 2 + NONCE, b.length));
-    } catch (IllegalStateException e) {
-      return Optional.empty(); // wrong tag: not made with this key, or changed
-    }
-    if (!MessageDigest.isEqual(nonce, Arrays.copyOf(hmac(k.nonce(), record), NONCE))) {
-      return Optional.empty();
-    }
-    return RefCode.fromRecord(record);
+    return Optional.empty();
   }
 
-  private record Keys(byte[] nonce, byte[] enc) {}
+  /** True for a whole number from 0 to {@link #MAX_SEED}: the seeds that an ID can keep. */
+  public static boolean isSeed(double seed) {
+    return seed >= 0 && seed <= MAX_SEED && seed == Math.rint(seed);
+  }
 
-  private static byte[] derive(byte[] key, String label) {
-    return hmac(key, label.getBytes(StandardCharsets.US_ASCII));
+  private static Optional<Ref> read(byte[] b) {
+    for (int i = 8; i < BLOCK; i++) {
+      if (b[i] != 0) return Optional.empty();
+    }
+    if ((b[0] & 0xff) != FORMAT) return Optional.empty();
+    List<RefCatalog.Entry> entries = RefCatalog.revision(b[1] & 0xff);
+    int entry = b[2] & 0xff;
+    int material = b[3] & 0xff;
+    if (entry >= entries.size() || material >= RefCatalog.MATERIALS.size()) {
+      return Optional.empty();
+    }
+    long seed =
+        ((long) (b[4] & 0xff) << 24) | ((b[5] & 0xff) << 16) | ((b[6] & 0xff) << 8) | (b[7] & 0xff);
+    return Optional.of(new Ref(entries.get(entry).spec(seed), RefCatalog.MATERIALS.get(material)));
+  }
+
+  /** RFC 4648 base32, upper case, no padding: 16 bytes give 26 characters. */
+  static String base32(byte[] data) {
+    StringBuilder s = new StringBuilder(LENGTH);
+    int buffer = 0;
+    int bits = 0;
+    for (byte b : data) {
+      buffer = (buffer << 8) | (b & 0xff);
+      bits += 8;
+      while (bits >= 5) {
+        s.append(BASE32.charAt((buffer >>> (bits - 5)) & 31));
+        bits -= 5;
+      }
+    }
+    if (bits > 0) s.append(BASE32.charAt((buffer << (5 - bits)) & 31));
+    return s.toString();
+  }
+
+  /** The 16 bytes of a 26-character ID, or null if the last character has extra bits. */
+  static byte[] unbase32(String id) {
+    byte[] out = new byte[BLOCK];
+    int buffer = 0;
+    int bits = 0;
+    int n = 0;
+    for (int i = 0; i < id.length(); i++) {
+      buffer = (buffer << 5) | BASE32.indexOf(id.charAt(i));
+      bits += 5;
+      if (bits >= 8) {
+        out[n++] = (byte) (buffer >>> (bits - 8));
+        bits -= 8;
+      }
+    }
+    // Canonical only: 26 x 5 = 130 bits, so the last 2 bits must be zero.
+    if (n != BLOCK || (buffer & ((1 << bits) - 1)) != 0) return null;
+    return out;
   }
 
   private static byte[] hmac(byte[] key, byte[] data) {
@@ -133,12 +182,15 @@ public class RefIds {
     }
   }
 
-  private static byte[] gcm(int mode, byte[] key, byte[] nonce, byte[] aad, byte[] data) {
+  /**
+   * AES-256 on exactly one 16-byte block. One block with no chaining is a keyed permutation: the
+   * same input always gives the same output, which the ID needs. It is not used for longer data.
+   */
+  private static byte[] aes(int mode, SecretKeySpec key, byte[] block) {
     try {
-      Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-      c.init(mode, new SecretKeySpec(key, "AES"), new GCMParameterSpec(TAG_BITS, nonce));
-      c.updateAAD(aad);
-      return c.doFinal(data);
+      Cipher c = Cipher.getInstance("AES/ECB/NoPadding");
+      c.init(mode, key);
+      return c.doFinal(block);
     } catch (GeneralSecurityException e) {
       throw new IllegalStateException(e);
     }

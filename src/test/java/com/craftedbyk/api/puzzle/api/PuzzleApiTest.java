@@ -1,5 +1,6 @@
 package com.craftedbyk.api.puzzle.api;
 
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -9,6 +10,8 @@ import com.craftedbyk.api.TestBrowser;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -86,6 +89,28 @@ class PuzzleApiTest extends ApiTestBase {
     String nd =
         SQUARE_LARGE_HARD.replace("\"nonDeterministic\":false", "\"nonDeterministic\":true");
     generate(nd).andExpect(status().isOk()).andExpect(jsonPath("$.seedUsed").exists());
+  }
+
+  /** The ref ID keeps the seed as an unsigned 32-bit number. */
+  @ParameterizedTest
+  @ValueSource(strings = {"-1", "1.5", "4294967296", "1e300"})
+  void aSeedThatTheRefIdCannotKeepIsRejected(String seed) throws Exception {
+    generate(
+            "{\"shape\":\"SQUARE\",\"size\":\"SMALL\",\"difficulty\":\"EASY\",\"seed\":"
+                + seed
+                + "}")
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("invalid_seed"));
+  }
+
+  @Test
+  void theRefIdIs26Characters() throws Exception {
+    generate(
+            """
+            {"shape":"SQUARE","size":"SMALL","difficulty":"EASY","seed":4294967295}
+            """)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.refId", matchesPattern("^[A-Z2-7]{26}$")));
   }
 
   @Test

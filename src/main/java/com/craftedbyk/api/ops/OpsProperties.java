@@ -11,7 +11,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *
  * @param allowUnauthenticated skip the sign-in. Only the {@code local} profile can set it: the
  *     application does not start if it is set without that profile.
- * @param refBaseUrl the start of the link in the QR code; the ref ID follows it.
+ * @param refBaseUrl the start of the link in the QR code; the ref ID follows it. Upper case, so
+ *     that the link fits QR version 4.
  * @param googleClientId OAuth client ID ({@code APP_OPS_GOOGLE_CLIENT_ID}). Not secret.
  * @param googleClientSecret OAuth client secret ({@code APP_OPS_GOOGLE_CLIENT_SECRET}, Secret
  *     Manager {@code ops-oauth-client-secret}).
@@ -41,7 +42,7 @@ public record OpsProperties(
     String googleJwksUri) {
 
   public OpsProperties {
-    refBaseUrl = orDefault(refBaseUrl, "https://craftedbyk.com/ref?");
+    refBaseUrl = orDefault(refBaseUrl, "HTTPS://CRAFTEDBYK.COM/R/");
     googleClientId = trim(googleClientId);
     googleClientSecret = trim(googleClientSecret);
     sessionKey = trim(sessionKey);

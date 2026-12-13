@@ -1,14 +1,22 @@
 package com.craftedbyk.api.ops;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.craftedbyk.api.puzzle.generator.PanelShape;
 import com.craftedbyk.api.puzzle.generator.PuzzleSpec;
 import com.craftedbyk.api.puzzle.generator.TileShape;
+import com.craftedbyk.api.puzzle.preset.Difficulty;
+import com.craftedbyk.api.puzzle.preset.PuzzlePreset;
 import com.craftedbyk.api.puzzle.ref.RefIdProperties;
 import com.craftedbyk.api.puzzle.ref.RefIds;
 import com.craftedbyk.api.puzzle.service.GeneratedPuzzle;
 import com.craftedbyk.api.puzzle.service.PuzzleService;
+import com.craftedbyk.api.shop.Material;
+import com.google.zxing.BinaryBitmap;
+import com.google.zxing.RGBLuminanceSource;
+import com.google.zxing.common.HybridBinarizer;
+import com.google.zxing.qrcode.QRCodeReader;
 import io.nayuki.qrcodegen.QrCode;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -21,9 +29,14 @@ import org.junit.jupiter.api.Test;
 
 class OpsSvgRendererTest {
 
-  private static final String URL = "https://craftedbyk.com/ref?AQBUCAjYBNgEkAP4VQQMD8o";
+  /** A link of the real form: base URL and 26 characters. */
+  private static final String URL = "HTTPS://CRAFTEDBYK.COM/R/ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
-  /** 170 x 170 mm: 13 x 13 tiles of 12 mm and a 7 mm frame. The golden test file. */
+  /** The golden test file: Square Medium (168 mm), Expert, seed 42, colored pieces. */
+  static final PuzzleSpec GOLDEN_SPEC =
+      PuzzlePreset.SQUARE_MEDIUM.spec(Difficulty.EXPERT, 42, false);
+
+  /** 170 x 170 mm: 13 x 13 tiles of 12 mm and a 7 mm frame. */
   static final PuzzleSpec SQUARE_170 =
       new PuzzleSpec(42, false, 13, 13, 6, 7, 4, 4, 12, TileShape.CIRCULAR);
 
@@ -32,19 +45,25 @@ class OpsSvgRendererTest {
   private static final PuzzleSpec CIRCLE_110 =
       new PuzzleSpec(42, false, 8, 8, 6, 6, 4, 4, 12, TileShape.CIRCULAR, PanelShape.CIRCLE, 110);
 
-  private static final String GOLDEN = "src/test/resources/golden-ops-laser-170mm.svg";
+  private static final String GOLDEN = "src/test/resources/golden-ops-laser-square-medium.svg";
 
   private static String render(PuzzleSpec spec, String url) {
     return OpsSvgRenderer.render(new PuzzleService().generate(spec), url);
   }
 
-  /** The URL with a ref ID made with the public test key (the same key as the API tests). */
+  private static final RefIds IDS =
+      new RefIds(
+          new RefIdProperties(
+              Map.of(
+                  1,
+                  Base64.getEncoder()
+                      .encodeToString(
+                          "craftedbyk-local-test-refid-key!"
+                              .getBytes(StandardCharsets.US_ASCII)))));
+
+  /** The link with a ref ID made with the public test key (the same key as the API tests). */
   private static String testRefUrl(PuzzleSpec spec) {
-    String key =
-        Base64.getEncoder()
-            .encodeToString("craftedbyk-local-test-refid-key!".getBytes(StandardCharsets.US_ASCII));
-    RefIds ids = new RefIds(new RefIdProperties(Map.of(1, key)));
-    return "https://craftedbyk.com/ref?" + ids.encode(spec);
+    return "HTTPS://CRAFTEDBYK.COM/R/" + IDS.encode(spec, Material.BIRCH_PLY_COLORED).orElseThrow();
   }
 
   /** The text of a group up to its matching end tag. */
@@ -70,7 +89,7 @@ class OpsSvgRendererTest {
 
   @Test
   void matchesTheGoldenTestFile() throws Exception {
-    String svg = render(SQUARE_170, testRefUrl(SQUARE_170));
+    String svg = render(GOLDEN_SPEC, testRefUrl(GOLDEN_SPEC));
     if (Boolean.getBoolean("golden.write")) {
       Files.writeString(Path.of(GOLDEN), svg, StandardCharsets.UTF_8);
     }
@@ -147,7 +166,60 @@ class OpsSvgRendererTest {
     String svg = render(SQUARE_170, URL);
     OpsSvgRenderer.Layout l = OpsSvgRenderer.layout(new OpsSvgRenderer.Part(0, 0, 170, 170, false));
     String qr = group(svg, "bottom-engrave");
-    assertModulesEncode(qr, 85 - 24, l.qrTop(), 48);
+    assertModulesEncode(qr, URL, 85 - 24, l.qrTop(), 48);
+  }
+
+  /** The engraved modules, drawn as an image, read back with ZXing: the phone sees the link. */
+  @Test
+  void zxingReadsTheEngravedLinkBack() throws Exception {
+    String url = testRefUrl(GOLDEN_SPEC);
+    String svg = render(GOLDEN_SPEC, url);
+    OpsSvgRenderer.Layout l = OpsSvgRenderer.layout(new OpsSvgRenderer.Part(0, 0, 168, 168, false));
+    boolean[][] grid =
+        assertModulesEncode(group(svg, "bottom-engrave"), url, 84 - 24, l.qrTop(), 48);
+    assertThat(decodeWithZxing(grid)).isEqualTo(url);
+  }
+
+  /** Every preset, difficulty and material, at the lowest and highest seeds, fits version 4-Q. */
+  @Test
+  void everyPresetLinkIsQrVersion4LevelQ() {
+    for (PuzzlePreset p : PuzzlePreset.values()) {
+      for (Difficulty d : Difficulty.values()) {
+        if (!p.allows(d)) continue;
+        for (Material m : Material.values()) {
+          for (double seed : new double[] {0, 99_999_999, RefIds.MAX_SEED}) {
+            String url =
+                "HTTPS://CRAFTEDBYK.COM/R/" + IDS.encode(p.spec(d, seed, false), m).orElseThrow();
+            assertThat(url).hasSize(51);
+            QrCode qr = OpsSvgRenderer.qrCode(url);
+            assertThat(qr.version).isEqualTo(4);
+            assertThat(qr.size).isEqualTo(33);
+            assertThat(qr.errorCorrectionLevel).isEqualTo(QrCode.Ecc.QUARTILE);
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  void aLowerCaseOrLongerLinkDoesNotFitVersion4() {
+    assertThatThrownBy(() -> OpsSvgRenderer.qrCode(URL.toLowerCase()))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> OpsSvgRenderer.qrCode(URL + "A".repeat(20)))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void withoutARefIdTheBottomPartHasNoQrCode() {
+    String svg = render(SQUARE_170, null);
+    assertThat(svg).doesNotContain("<desc>").doesNotContain("id=\"qr\"");
+    String engrave = group(svg, "bottom-engrave");
+    assertThat(engrave).contains("id=\"k-mark\"").contains("id=\"wordmark\"");
+    // The K mark and the text stay centered top to bottom.
+    OpsSvgRenderer.Layout l =
+        OpsSvgRenderer.layout(new OpsSvgRenderer.Part(0, 0, 170, 170, false), false);
+    assertThat(l.kTop()).isCloseTo(l.qrTop(), within());
+    assertThat(l.qrTop() + l.height() / 2).isCloseTo(85, within());
   }
 
   @Test
@@ -177,9 +249,11 @@ class OpsSvgRendererTest {
     return org.assertj.core.data.Offset.offset(1e-6);
   }
 
-  /** Reads the QR module rectangles back into a grid and compares it with the URL's code. */
-  private static void assertModulesEncode(String group, double x0, double y0, double size) {
-    QrCode expected = QrCode.encodeText(URL, QrCode.Ecc.MEDIUM);
+  /** Reads the QR module rectangles back into a grid and compares it with the link's code. */
+  private static boolean[][] assertModulesEncode(
+      String group, String url, double x0, double y0, double size) {
+    QrCode expected = OpsSvgRenderer.qrCode(url);
+    assertThat(expected.version).isEqualTo(OpsSvgRenderer.QR_VERSION);
     int n = expected.size;
     double module = size / n;
     boolean[][] grid = new boolean[n][n];
@@ -196,5 +270,28 @@ class OpsSvgRendererTest {
         assertThat(grid[y][x]).as("module %d,%d", x, y).isEqualTo(expected.getModule(x, y));
       }
     }
+    return grid;
+  }
+
+  /** Draws the modules 8 pixels each with a 4-module quiet zone, and decodes the image. */
+  private static String decodeWithZxing(boolean[][] grid) throws Exception {
+    int n = grid.length;
+    int px = 8;
+    int side = (n + 8) * px;
+    int[] pixels = new int[side * side];
+    java.util.Arrays.fill(pixels, 0xFFFFFFFF);
+    for (int y = 0; y < n; y++) {
+      for (int x = 0; x < n; x++) {
+        if (!grid[y][x]) continue;
+        for (int dy = 0; dy < px; dy++) {
+          for (int dx = 0; dx < px; dx++) {
+            pixels[((y + 4) * px + dy) * side + (x + 4) * px + dx] = 0xFF000000;
+          }
+        }
+      }
+    }
+    BinaryBitmap bitmap =
+        new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(side, side, pixels)));
+    return new QRCodeReader().decode(bitmap).getText();
   }
 }
