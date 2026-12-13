@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 
 class PreviewRendererTest {
 
-  private static final String URL = "https://craftedbyk.com/ref?test";
+  private static final String URL = "HTTPS://CRAFTEDBYK.COM/R/TEST";
   private static final PuzzleSpec SQUARE =
       new PuzzleSpec(42, false, 8, 8, 6, 6, 4, 4, 12, TileShape.CIRCULAR);
   private static final PuzzleSpec WIDE =

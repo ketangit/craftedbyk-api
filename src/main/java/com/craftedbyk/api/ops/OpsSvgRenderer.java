@@ -3,7 +3,9 @@ package com.craftedbyk.api.ops;
 import com.craftedbyk.api.puzzle.generator.PanelShape;
 import com.craftedbyk.api.puzzle.preview.SvgPath;
 import com.craftedbyk.api.puzzle.service.GeneratedPuzzle;
+import io.nayuki.qrcodegen.DataTooLongException;
 import io.nayuki.qrcodegen.QrCode;
+import io.nayuki.qrcodegen.QrSegment;
 import java.awt.Shape;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Rectangle2D;
@@ -25,9 +27,10 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li><b>Bottom part</b> (left): the panel outline as a cut ({@code bottom-cut}), and the
  *       engraving ({@code bottom-engrave}, blue {@value #ENGRAVE_COLOR}, filled): the QR code of
- *       the {@code /ref} link, the K mark and the text craftedbyk.com ({@code
+ *       the {@code /r/<ref ID>} link, the K mark and the text craftedbyk.com ({@code
  *       resources/craftedbyk.svg}). The three are centered left to right, stacked with equal gaps,
- *       and the group is centered top to bottom.
+ *       and the group is centered top to bottom. A puzzle without a ref ID (raw parameters, not a
+ *       preset) has no QR code.
  *   <li><b>Top part</b> (right, group {@code top-part}): the filled pieces in the preview colors
  *       ({@code pieces-color}, the operator sets them to "Output off"), and the non-overlapping cut
  *       lines ({@code cut}, black, width 0.1).
@@ -52,6 +55,16 @@ public final class OpsSvgRenderer {
 
   /** On a small part the engraving gets smaller to fit, but the QR code stays this size or more. */
   static final double QR_MIN_MM = 25;
+
+  /**
+   * The QR code is always version 4 (33 x 33 modules) with error correction level Q (about 25 % of
+   * the code can be damaged). Large modules engrave cleanly on plywood with a CO2 laser. The link
+   * ({@code HTTPS://CRAFTEDBYK.COM/R/} and the 26-character ref ID, all in the alphanumeric set) is
+   * 51 characters; version 4-Q holds 67.
+   */
+  static final int QR_VERSION = 4;
+
+  static final QrCode.Ecc QR_ECC = QrCode.Ecc.QUARTILE;
 
   private static final String HEADER_END = "<defs />";
   private static final Pattern COLORED_PIECE =
@@ -100,7 +113,7 @@ public final class OpsSvgRenderer {
 
     StringBuilder svg = new StringBuilder(laser.length() * 3);
     svg.append(header);
-    svg.append("<desc>").append(escape(refUrl)).append("</desc>");
+    if (refUrl != null) svg.append("<desc>").append(escape(refUrl)).append("</desc>");
 
     // Bottom part: outline cut and engraving.
     svg.append(
@@ -165,25 +178,33 @@ public final class OpsSvgRenderer {
   }
 
   static Layout layout(Part part) {
-    double height = QR_MM + K_MARK_HEIGHT_MM + wordmarkHeightMm() + 2 * ITEM_GAP_MM;
-    double width = Math.max(QR_MM, Math.max(kMarkWidthMm(), wordmarkWidthMm()));
+    return layout(part, true);
+  }
+
+  /** The layout with or without the QR code. Without it, {@code qrTop} is the top of the group. */
+  static Layout layout(Part part, boolean withQr) {
+    double qr = withQr ? QR_MM + ITEM_GAP_MM : 0;
+    double height = qr + K_MARK_HEIGHT_MM + wordmarkHeightMm() + ITEM_GAP_MM;
+    double width = Math.max(withQr ? QR_MM : 0, Math.max(kMarkWidthMm(), wordmarkWidthMm()));
     double scale = Math.min(1, Math.min(part.freeHeight() / height, part.freeWidth() / width));
-    scale = Math.max(scale, QR_MIN_MM / QR_MM);
+    if (withQr) scale = Math.max(scale, QR_MIN_MM / QR_MM);
     double top = part.cy() - scale * height / 2;
-    double kTop = top + scale * (QR_MM + ITEM_GAP_MM);
+    double kTop = top + scale * qr;
     double wordTop = kTop + scale * (K_MARK_HEIGHT_MM + ITEM_GAP_MM);
     return new Layout(scale, top, kTop, wordTop, scale * height);
   }
 
   static String engraveGroup(Part part, String refUrl) {
-    Layout l = layout(part);
+    Layout l = layout(part, refUrl != null);
     StringBuilder g = new StringBuilder();
     g.append("<g id=\"bottom-engrave\" fill=\"")
         .append(ENGRAVE_COLOR)
         .append("\" stroke=\"none\">");
-    g.append("<path id=\"qr\" d=\"")
-        .append(qrPath(refUrl, part.cx() - l.scale() * QR_MM / 2, l.qrTop(), l.scale() * QR_MM))
-        .append("\"></path>");
+    if (refUrl != null) {
+      g.append("<path id=\"qr\" d=\"")
+          .append(qrPath(refUrl, part.cx() - l.scale() * QR_MM / 2, l.qrTop(), l.scale() * QR_MM))
+          .append("\"></path>");
+    }
     g.append(
         art(
             "k-mark",
@@ -224,9 +245,23 @@ public final class OpsSvgRenderer {
     return s.append("</g>").toString();
   }
 
+  /**
+   * The QR code of a link: version {@value #QR_VERSION}, level Q, mask chosen by the library.
+   *
+   * @throws IllegalArgumentException if the link does not fit (for example not upper case)
+   */
+  static QrCode qrCode(String text) {
+    try {
+      return QrCode.encodeSegments(
+          QrSegment.makeSegments(text), QR_ECC, QR_VERSION, QR_VERSION, -1, false);
+    } catch (DataTooLongException e) {
+      throw new IllegalArgumentException("the link does not fit QR version " + QR_VERSION, e);
+    }
+  }
+
   /** The QR code as one path of module runs, {@code size} mm wide, top left at x0, y0. */
   static String qrPath(String text, double x0, double y0, double size) {
-    QrCode qr = QrCode.encodeText(text, QrCode.Ecc.MEDIUM);
+    QrCode qr = qrCode(text);
     int n = qr.size;
     double module = size / n;
     StringBuilder d = new StringBuilder();

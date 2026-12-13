@@ -52,7 +52,9 @@ public class PuzzleController {
         spec.heightMm(),
         puzzle.pieceCount(),
         choice.preset().unitsPerItem(),
-        refIds.encode(puzzle.resolvedSpec()),
+        refIds
+            .encode(puzzle.resolvedSpec(), Material.BIRCH_PLY_COLORED)
+            .orElseThrow(() -> new IllegalStateException("preset missing from the ref catalog")),
         quotes);
   }
 }

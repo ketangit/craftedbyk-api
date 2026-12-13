@@ -53,7 +53,7 @@
       <groupId>org.springframework.security</groupId>
       <artifactId>spring-security-oauth2-jose</artifactId>
     </dependency>
-    <!-- QR code of the /ref link in the operator SVG (MIT, no dependencies) -->
+    <!-- QR code of the /r/<ref ID> link in the operator SVG (MIT, no dependencies) -->
     <dependency>
       <groupId>io.nayuki</groupId>
       <artifactId>qrcodegen</artifactId>
@@ -68,6 +68,13 @@
       <groupId>com.h2database</groupId>
       <artifactId>h2</artifactId>
       <scope>runtime</scope>
+    </dependency>
+    <!-- Tests only: reads the engraved QR code back from an image (Apache 2.0, no dependencies) -->
+    <dependency>
+      <groupId>com.google.zxing</groupId>
+      <artifactId>core</artifactId>
+      <version>3.5.4</version>
+      <scope>test</scope>
     </dependency>
 
     <dependency>

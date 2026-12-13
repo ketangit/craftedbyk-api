@@ -46,7 +46,7 @@ public class PreviewController {
     if (!PreviewRenderer.WIDTHS.contains(width)) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "width_not_allowed");
     }
-    GeneratedPuzzle puzzle = puzzles.generate(spec(refId));
+    GeneratedPuzzle puzzle = puzzles.generate(decode(refId).spec());
     byte[] png = PreviewRenderer.render(puzzle, width, ops.refBaseUrl() + refId);
     return ResponseEntity.ok()
         .contentType(MediaType.IMAGE_PNG)
@@ -56,14 +56,14 @@ public class PreviewController {
 
   @GetMapping("/ref/{refId}")
   public ResponseEntity<RefInfo> ref(@PathVariable String refId) {
-    PuzzleSpec spec = spec(refId);
+    PuzzleSpec spec = decode(refId).spec();
     GeneratedPuzzle puzzle = puzzles.generate(spec);
     return ResponseEntity.ok()
         .cacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable())
         .body(new RefInfo(puzzle.pieceCount(), spec.widthMm(), spec.heightMm(), spec.panelShape));
   }
 
-  private PuzzleSpec spec(String refId) {
+  private RefIds.Ref decode(String refId) {
     return refIds
         .decode(refId)
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid_ref"));

@@ -85,7 +85,7 @@ class OpsAccessTest {
   @Test
   void defaults() {
     OpsProperties p = props(null, null, null, List.of(" Ketan@CraftedByK.com ", ""));
-    assertThat(p.refBaseUrl()).isEqualTo("https://craftedbyk.com/ref?");
+    assertThat(p.refBaseUrl()).isEqualTo("HTTPS://CRAFTEDBYK.COM/R/");
     assertThat(p.sessionTtl()).isEqualTo(Duration.ofHours(1));
     assertThat(p.hostedDomain()).isEqualTo("craftedbyk.com");
     assertThat(p.callbackUrl()).isEqualTo("https://craftedbyk.com/api/ops/callback");
