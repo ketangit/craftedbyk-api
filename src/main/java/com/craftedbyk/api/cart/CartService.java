@@ -247,7 +247,7 @@ public class CartService {
   }
 
   /**
-   * The line name, for example "Square Large puzzle 242x242mm, Hard, 36 pieces" or "Coaster set of
+   * The line name, for example "Square Large puzzle 240x240mm, Hard, 36 pieces" or "Coaster set of
    * 2, 120mm round, Expert, 19 pieces".
    */
   public static String customName(CustomPuzzleRequest.Choice choice, int pieces) {

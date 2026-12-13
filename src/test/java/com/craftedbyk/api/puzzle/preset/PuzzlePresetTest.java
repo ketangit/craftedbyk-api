@@ -21,11 +21,11 @@ class PuzzlePresetTest {
 
   @ParameterizedTest
   @CsvSource({
-    "SQUARE_SMALL,     142, 142, 6",
-    "SQUARE_MEDIUM,    168, 168, 6",
-    "SQUARE_LARGE,     242, 242, 6",
-    "RECTANGLE_MEDIUM, 142, 238, 6",
-    "RECTANGLE_LARGE,  290, 242, 6",
+    "SQUARE_SMALL,     142, 142, 4.125",
+    "SQUARE_MEDIUM,    168, 168, 3.95",
+    "SQUARE_LARGE,     240, 240, 5",
+    "RECTANGLE_MEDIUM, 140, 240, 5",
+    "RECTANGLE_LARGE,  290, 240, 5",
     "COASTER,          120, 120, 4"
   })
   void eachPresetHasItsExactSize(
@@ -38,6 +38,7 @@ class PuzzlePresetTest {
       assertThat(spec.widthMm()).isEqualTo(width);
       assertThat(spec.heightMm()).isEqualTo(height);
       assertThat(spec.tileRadius).isEqualTo(tileRadius);
+      assertThat(spec.frame).isEqualTo(5.0);
     }
   }
 
@@ -75,19 +76,19 @@ class PuzzlePresetTest {
   @CsvSource({
     "SQUARE_SMALL,     EASY,    6,  8",
     "SQUARE_SMALL,     HARD,   11, 14",
-    "SQUARE_SMALL,     EXPERT, 21, 26",
-    "SQUARE_MEDIUM,    EASY,    9, 12",
-    "SQUARE_MEDIUM,    HARD,   20, 24",
-    "SQUARE_MEDIUM,    EXPERT, 37, 44",
-    "SQUARE_LARGE,     EASY,   16, 20",
+    "SQUARE_SMALL,     EXPERT, 22, 26",
+    "SQUARE_MEDIUM,    EASY,    9, 11",
+    "SQUARE_MEDIUM,    HARD,   19, 23",
+    "SQUARE_MEDIUM,    EXPERT, 37, 42",
+    "SQUARE_LARGE,     EASY,   17, 20",
     "SQUARE_LARGE,     HARD,   33, 38",
     "SQUARE_LARGE,     EXPERT, 60, 67",
-    "RECTANGLE_MEDIUM, EASY,   10, 13",
+    "RECTANGLE_MEDIUM, EASY,    9, 12",
     "RECTANGLE_MEDIUM, HARD,   22, 26",
-    "RECTANGLE_MEDIUM, EXPERT, 40, 47",
-    "RECTANGLE_LARGE,  EASY,   20, 24",
-    "RECTANGLE_LARGE,  HARD,   41, 46",
-    "RECTANGLE_LARGE,  EXPERT, 74, 80",
+    "RECTANGLE_MEDIUM, EXPERT, 41, 46",
+    "RECTANGLE_LARGE,  EASY,   21, 24",
+    "RECTANGLE_LARGE,  HARD,   41, 45",
+    "RECTANGLE_LARGE,  EXPERT, 75, 81",
     "COASTER,          EXPERT, 18, 23"
   })
   void pieceCountsStayInTheMeasuredRange(

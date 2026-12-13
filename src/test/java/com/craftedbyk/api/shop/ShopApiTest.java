@@ -44,8 +44,8 @@ class ShopApiTest extends ApiTestBase {
   /** Each catalog product is a preset at a fixed difficulty, at the preset price (colored). */
   @ParameterizedTest
   @CsvSource({
-    "1, SQUARE_LARGE, HARD, 242, 242",
-    "2, RECTANGLE_LARGE, EASY, 290, 242",
+    "1, SQUARE_LARGE, HARD, 240, 240",
+    "2, RECTANGLE_LARGE, EASY, 290, 240",
     "4, SQUARE_SMALL, EXPERT, 142, 142"
   })
   void catalogProductsArePresets(

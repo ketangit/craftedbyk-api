@@ -38,8 +38,8 @@ class PuzzleApiTest extends ApiTestBase {
         .andExpect(jsonPath("$.size").value("LARGE"))
         .andExpect(jsonPath("$.difficulty").value("HARD"))
         .andExpect(jsonPath("$.seedUsed").value(4242.0))
-        .andExpect(jsonPath("$.widthMm").value(242.0))
-        .andExpect(jsonPath("$.heightMm").value(242.0))
+        .andExpect(jsonPath("$.widthMm").value(240.0))
+        .andExpect(jsonPath("$.heightMm").value(240.0))
         .andExpect(jsonPath("$.pieceCount").isNumber())
         .andExpect(jsonPath("$.unitsPerItem").value(1))
         .andExpect(jsonPath("$.refId").isString())
@@ -53,11 +53,11 @@ class PuzzleApiTest extends ApiTestBase {
   }
 
   @Test
-  void rectangleLargeIs290By242() throws Exception {
+  void rectangleLargeIs290By240() throws Exception {
     generate(SQUARE_LARGE_HARD.replace("SQUARE", "RECTANGLE").replace("HARD", "EXPERT"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.widthMm").value(290.0))
-        .andExpect(jsonPath("$.heightMm").value(242.0))
+        .andExpect(jsonPath("$.heightMm").value(240.0))
         .andExpect(jsonPath("$.priceCentsByMaterial.BIRCH_PLY_COLORED").value(4500))
         .andExpect(jsonPath("$.priceCentsByMaterial.BIRCH_PLY").value(3800));
   }
