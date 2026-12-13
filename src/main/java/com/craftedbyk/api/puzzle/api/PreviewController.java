@@ -60,9 +60,7 @@ public class PreviewController {
     GeneratedPuzzle puzzle = puzzles.generate(spec);
     return ResponseEntity.ok()
         .cacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable())
-        .body(
-            new RefInfo(
-                puzzle.jigsaw().npieces(), spec.widthMm(), spec.heightMm(), spec.panelShape));
+        .body(new RefInfo(puzzle.pieceCount(), spec.widthMm(), spec.heightMm(), spec.panelShape));
   }
 
   private PuzzleSpec spec(String refId) {

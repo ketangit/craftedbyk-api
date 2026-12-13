@@ -187,4 +187,39 @@ class CirclePanelTest {
       assertEquals("svg", doc.getDocumentElement().getLocalName());
     }
   }
+
+  @Test
+  void squarePieceCountIsTheGeneratorCount() {
+    CircleFractalJigsaw jig = generate(42, 8, 8, 4, 12);
+    assertEquals(jig.npieces(), jig.pieceCount(6, 6, TileShape.CIRCULAR, PanelShape.SQUARE, 110));
+  }
+
+  /** Closed piece loops in the colored coaster export (the frame ring is Bark Brown). */
+  private static int coloredLoops(String svg) {
+    int loops = 0;
+    for (String part : svg.split("<path ")) {
+      if (!part.startsWith("fill=\"#")
+          || part.startsWith("fill=\"" + CircleFractalJigsaw.BARK_BROWN)) {
+        continue;
+      }
+      int d = part.indexOf(" d=\"");
+      String path = part.substring(d + 4, part.indexOf('"', d + 4));
+      loops += path.length() - path.replace("Z", "").length();
+    }
+    return loops;
+  }
+
+  @Test
+  void circlePieceCountIsThePiecesThatTheLaserCuts() {
+    boolean differs = false;
+    for (int seed = 1; seed <= 20; seed++) {
+      CircleFractalJigsaw jig = generate(seed, 9, 9, 2, 6);
+      int count = jig.pieceCount(6, 6, TileShape.CIRCULAR, PanelShape.CIRCLE, 110);
+      String colored = jig.exportSvgColored(6, 6, TileShape.CIRCULAR, 0, 1, PanelShape.CIRCLE, 110);
+      assertEquals(coloredLoops(colored), count, "seed " + seed);
+      differs |= count != jig.npieces();
+    }
+    // On a 110 mm disc the edge cuts and drops pieces, so the grid count is not the real count.
+    assertTrue(differs);
+  }
 }

@@ -92,8 +92,18 @@ public class OpsController {
     }
   }
 
+  /**
+   * One order line. {@code unitsPerItem} is 2 for the coaster set: cut the file {@code quantity x
+   * unitsPerItem} times.
+   */
   public record OpsLine(
-      String name, String material, int quantity, Params params, String refId, String refUrl) {}
+      String name,
+      String material,
+      int quantity,
+      int unitsPerItem,
+      Params params,
+      String refId,
+      String refUrl) {}
 
   /** What the operator needs to cut. No email or postal address. */
   public record OpsOrder(
@@ -122,6 +132,7 @@ public class OpsController {
                   item.getName(),
                   item.getMaterial(),
                   item.getQuantity(),
+                  item.getUnitsPerItem(),
                   Params.of(spec),
                   refId,
                   props.refBaseUrl() + refId);
@@ -183,7 +194,7 @@ public class OpsController {
                 props.refBaseUrl() + refId,
                 spec.widthMm(),
                 spec.heightMm(),
-                puzzle.jigsaw().npieces(),
+                puzzle.pieceCount(),
                 puzzle.piecePaths(),
                 puzzle.pieceColors(),
                 puzzle.framePath(),
@@ -216,16 +227,6 @@ public class OpsController {
         products
             .findById(item.getProductId())
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "unknown_product"));
-    return new PuzzleSpec(
-        p.getSeed(),
-        false,
-        p.getNcols(),
-        p.getNrows(),
-        p.getTileRadius(),
-        p.getFrame(),
-        p.getFrameCorner(),
-        p.getMinPieceSize(),
-        p.getMaxPieceSize(),
-        TileShape.valueOf(p.getShape()));
+    return p.toSpec();
   }
 }

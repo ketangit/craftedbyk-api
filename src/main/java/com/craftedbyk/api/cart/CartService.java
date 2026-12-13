@@ -1,7 +1,8 @@
 package com.craftedbyk.api.cart;
 
-import com.craftedbyk.api.puzzle.api.PuzzleRequest;
 import com.craftedbyk.api.puzzle.generator.PuzzleSpec;
+import com.craftedbyk.api.puzzle.preset.CustomPuzzleRequest;
+import com.craftedbyk.api.puzzle.preset.PuzzlePreset;
 import com.craftedbyk.api.puzzle.service.PricingService;
 import com.craftedbyk.api.puzzle.service.PuzzleService;
 import com.craftedbyk.api.shop.Material;
@@ -15,6 +16,7 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
@@ -188,16 +190,15 @@ public class CartService {
           null,
           request.quantity());
     }
-    if (request.customSpec() != null) {
+    if (request.customPuzzle() != null) {
       Material material = parseMaterial(request.material());
-      PuzzleSpec spec =
-          request.customSpec().toSpec(); // range checks throw IllegalArgumentException
-      if (spec.nonDeterministic) {
+      CustomPuzzleRequest.Choice choice = request.customPuzzle().resolve();
+      if (choice.nonDeterministic()) {
         throw new ResponseStatusException(
             HttpStatus.BAD_REQUEST, "custom puzzles must use the seed shown after generation");
       }
-      int pieces = puzzles.generate(spec).jigsaw().npieces();
-      String specJson = json.writeValueAsString(request.customSpec());
+      int pieces = puzzles.generate(choice.spec()).pieceCount();
+      String specJson = json.writeValueAsString(choice.canonical(choice.seed()));
       return new StoredItem(
           key("custom:" + specJson + ":" + material.name()),
           null,
@@ -207,7 +208,7 @@ public class CartService {
           request.quantity());
     }
     throw new ResponseStatusException(
-        HttpStatus.BAD_REQUEST, "cart item needs a productId or a customSpec");
+        HttpStatus.BAD_REQUEST, "cart item needs a productId or a customPuzzle");
   }
 
   private CartView.Line toLine(StoredItem item) {
@@ -224,33 +225,62 @@ public class CartService {
                   item.quantity(),
                   p.getPriceCents(),
                   null,
-                  null))
+                  null,
+                  1))
           .orElse(null);
     }
-    PuzzleRequest request = json.readValue(item.customSpecJson(), PuzzleRequest.class);
-    PuzzleSpec spec = request.toSpec();
+    CustomPuzzleRequest.Choice choice =
+        json.readValue(item.customSpecJson(), CustomPuzzleRequest.class).resolve();
     Material material = Material.valueOf(item.material());
     int pieces = item.pieceCount();
     return new CartView.Line(
         item.key(),
         "custom",
         null,
-        customName(spec, pieces),
+        customName(choice, pieces),
         material.name(),
         item.quantity(),
-        pricing.priceCents(spec, pieces, material),
-        request,
-        pieces);
+        pricing.priceCents(choice.preset(), choice.difficulty(), material),
+        choice.canonical(choice.seed()),
+        pieces,
+        choice.preset().unitsPerItem());
   }
 
-  public static String customName(PuzzleSpec spec, int pieces) {
-    return "Custom fractal puzzle "
+  /**
+   * The line name, for example "Square Large puzzle 242x242mm, Hard, 36 pieces" or "Coaster set of
+   * 2, 120mm round, Expert, 19 pieces".
+   */
+  public static String customName(CustomPuzzleRequest.Choice choice, int pieces) {
+    PuzzlePreset preset = choice.preset();
+    PuzzleSpec spec = choice.spec();
+    String level = title(choice.difficulty().name());
+    if (preset.shape() == PuzzlePreset.Shape.COASTER) {
+      return "Coaster set of "
+          + preset.unitsPerItem()
+          + ", "
+          + Math.round(spec.widthMm())
+          + "mm round, "
+          + level
+          + ", "
+          + pieces
+          + " pieces";
+    }
+    return title(preset.shape().name())
+        + " "
+        + title(preset.size().name())
+        + " puzzle "
         + Math.round(spec.widthMm())
         + "x"
         + Math.round(spec.heightMm())
         + "mm, "
+        + level
+        + ", "
         + pieces
         + " pieces";
+  }
+
+  private static String title(String name) {
+    return name.charAt(0) + name.substring(1).toLowerCase(Locale.ROOT);
   }
 
   public static Material parseMaterial(String material) {

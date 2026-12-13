@@ -1,7 +1,6 @@
 package com.craftedbyk.api.shop;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -68,7 +67,7 @@ class OrderApiTest extends ApiTestBase {
     TestBrowser browser = shopperWith("{\"productId\":1,\"quantity\":2}");
     browser
         .perform(post("/api/orders").contentType(MediaType.APPLICATION_JSON).content(CUSTOMER))
-        .andExpect(jsonPath("$.totalCents").value(9800))
+        .andExpect(jsonPath("$.totalCents").value(7000))
         .andExpect(jsonPath("$.itemCount").value(1));
   }
 
@@ -77,14 +76,13 @@ class OrderApiTest extends ApiTestBase {
     TestBrowser browser =
         shopperWith(
             """
-            {"customSpec":{"seed":42,"nonDeterministic":false,"ncols":8,"nrows":8,
-              "tileRadius":6.0,"frame":6.0,"frameCorner":4.0,"minPieceSize":4,"maxPieceSize":12,
-              "shape":"CIRCULAR"},"material":"WALNUT","quantity":1}
+            {"customPuzzle":{"shape":"SQUARE","size":"SMALL","difficulty":"EASY","seed":42,
+              "nonDeterministic":false},"material":"BIRCH_PLY_COLORED","quantity":1}
             """);
     browser
         .perform(post("/api/orders").contentType(MediaType.APPLICATION_JSON).content(CUSTOMER))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.totalCents").value(greaterThan(0)));
+        .andExpect(jsonPath("$.totalCents").value(1800));
   }
 
   @Test
@@ -97,7 +95,7 @@ class OrderApiTest extends ApiTestBase {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.email").value("ada@example.com"))
         .andExpect(jsonPath("$.items", hasSize(1)))
-        .andExpect(jsonPath("$.totalCents").value(2900));
+        .andExpect(jsonPath("$.totalCents").value(2500));
 
     new TestBrowser(context)
         .perform(get("/api/orders/" + ref))

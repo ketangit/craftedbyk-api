@@ -4,7 +4,9 @@ import com.craftedbyk.api.puzzle.generator.CircleFractalJigsaw;
 import com.craftedbyk.api.puzzle.generator.PuzzleSpec;
 import com.craftedbyk.api.puzzle.generator.SinRandom;
 import java.security.SecureRandom;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class PuzzleService {
@@ -22,6 +24,10 @@ public class PuzzleService {
     CircleFractalJigsaw jigsaw =
         new CircleFractalJigsaw(spec.ncols, spec.nrows, spec.minPieceSize, spec.maxPieceSize, rng);
     jigsaw.generateAll();
+    if (jigsaw.npieces() == 0) {
+      // a minimum piece size near the tile count can leave no piece at all
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "no_pieces");
+    }
     return new GeneratedPuzzle(spec, jigsaw, seedUsed, rng.currentSeed());
   }
 }

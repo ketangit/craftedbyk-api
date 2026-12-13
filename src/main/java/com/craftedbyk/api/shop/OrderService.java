@@ -3,6 +3,7 @@ package com.craftedbyk.api.shop;
 import com.craftedbyk.api.cart.CartService;
 import com.craftedbyk.api.puzzle.api.PuzzleRequest;
 import com.craftedbyk.api.puzzle.generator.PuzzleSpec;
+import com.craftedbyk.api.puzzle.preset.CustomPuzzleRequest;
 import com.craftedbyk.api.puzzle.service.GeneratedPuzzle;
 import com.craftedbyk.api.puzzle.service.PricingService;
 import com.craftedbyk.api.puzzle.service.PuzzleService;
@@ -98,19 +99,24 @@ public class OrderService {
           product.getMaterial().name(),
           item.quantity(),
           product.getPriceCents(),
-          null);
+          null,
+          1);
     }
     Material material = CartService.parseMaterial(item.material());
-    PuzzleRequest request = json.readValue(item.customSpecJson(), PuzzleRequest.class);
-    PuzzleSpec spec = request.toSpec();
+    CustomPuzzleRequest.Choice choice =
+        json.readValue(item.customSpecJson(), CustomPuzzleRequest.class).resolve();
+    PuzzleSpec spec = choice.spec();
     GeneratedPuzzle puzzle = puzzles.generate(spec); // regenerate: the cached count is display-only
-    int pieces = puzzle.jigsaw().npieces();
+    int pieces = puzzle.pieceCount();
+    // The order keeps the resolved spec, so the operator cuts this exact puzzle even if the preset
+    // table changes later.
     return new OrderItem(
         null,
-        CartService.customName(spec, pieces),
+        CartService.customName(choice, pieces),
         material.name(),
         item.quantity(),
-        pricing.priceCents(spec, pieces, material),
-        item.customSpecJson());
+        pricing.priceCents(choice.preset(), choice.difficulty(), material),
+        json.writeValueAsString(PuzzleRequest.of(spec)),
+        choice.preset().unitsPerItem());
   }
 }

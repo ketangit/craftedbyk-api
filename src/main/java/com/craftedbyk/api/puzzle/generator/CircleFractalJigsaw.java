@@ -927,6 +927,44 @@ public final class CircleFractalJigsaw {
   }
 
   /**
+   * The number of physical pieces that the laser cuts. On a square panel this is {@link
+   * #npieces()}. On a circular panel the pieces are trimmed to the disc (as in {@link
+   * #exportSvgColored(double, double, TileShape, double, double, PanelShape, double)}): a piece
+   * that lies outside the disc is not cut, and a piece that the disc edge cuts into separate parts
+   * counts once for each part.
+   */
+  public int pieceCount(
+      double frame, double rad, TileShape shape, PanelShape panel, double diameter) {
+    if (panel != PanelShape.CIRCLE) {
+      return npieces();
+    }
+    double innerR = Math.max(0, diameter / 2.0 - frame);
+    double cx = gridCenterX(frame, rad);
+    double cy = gridCenterY(frame, rad);
+    int count = 0;
+    for (List<DiagonalConnection> piece : pieces) {
+      List<Arc> arcs = new ArrayList<Arc>();
+      addArcs(piece.get(0), piece, arcs, rad, frame, true);
+      List<DiscClipper.Seg> segs = new ArrayList<DiscClipper.Seg>();
+      for (Arc a : arcs) {
+        segs.addAll(DiscClipper.clip(a, shape, cx, cy, innerR));
+      }
+      if (segs.isEmpty()) {
+        continue; // piece lies entirely outside the disc
+      }
+      int sweep = pieceWinding(arcs) > 0 ? 1 : 0;
+      String d = trimmedPieceOutline(segs, cx, cy, innerR, sweep);
+      // trimmedPieceOutline closes each separate loop with one "Z"; numbers never contain a "Z"
+      for (int i = 0; i < d.length(); i++) {
+        if (d.charAt(i) == 'Z') {
+          count++;
+        }
+      }
+    }
+    return count;
+  }
+
+  /**
    * Shoelace sign over the piece's arc-chain start points. Positive means the outline runs in the
    * SVG positive-angle (sweep = 1) direction, which is the direction disc-boundary bridges must
    * follow to enclose the same interior.

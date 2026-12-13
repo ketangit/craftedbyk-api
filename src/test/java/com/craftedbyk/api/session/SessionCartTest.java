@@ -29,9 +29,8 @@ class SessionCartTest extends ApiTestBase {
   static final String PRODUCT_1 = "{\"productId\":1,\"quantity\":2}";
   static final String CUSTOM =
       """
-      {"customSpec":{"seed":42,"nonDeterministic":false,"ncols":8,"nrows":8,
-        "tileRadius":6.0,"frame":6.0,"frameCorner":4.0,"minPieceSize":4,"maxPieceSize":12,
-        "shape":"CIRCULAR"},"material":"WALNUT","quantity":1}
+      {"customPuzzle":{"shape":"SQUARE","size":"SMALL","difficulty":"EASY","seed":42,
+        "nonDeterministic":false},"material":"BIRCH_PLY_COLORED","quantity":1}
       """;
 
   @Autowired JdbcClient jdbc;
@@ -63,7 +62,7 @@ class SessionCartTest extends ApiTestBase {
             .andExpect(header().string("Cache-Control", "private, no-store"))
             .andExpect(jsonPath("$.items", hasSize(1)))
             .andExpect(jsonPath("$.itemCount").value(2))
-            .andExpect(jsonPath("$.subtotalCents").value(9800))
+            .andExpect(jsonPath("$.subtotalCents").value(7000))
             .andReturn()
             .getResponse()
             .getHeaders("Set-Cookie");
@@ -163,8 +162,12 @@ class SessionCartTest extends ApiTestBase {
         browser
             .perform(put("/api/cart/items").contentType(MediaType.APPLICATION_JSON).content(CUSTOM))
             .andExpect(jsonPath("$.items[1].kind").value("custom"))
-            .andExpect(jsonPath("$.items[1].pieceCount").value(5))
-            .andExpect(jsonPath("$.items[1].unitPriceCents").value(greaterThan(0)))
+            .andExpect(jsonPath("$.items[1].pieceCount").value(greaterThan(0)))
+            .andExpect(jsonPath("$.items[1].unitPriceCents").value(1800))
+            .andExpect(jsonPath("$.items[1].unitsPerItem").value(1))
+            .andExpect(jsonPath("$.items[1].customPuzzle.shape").value("SQUARE"))
+            .andExpect(jsonPath("$.items[1].customPuzzle.seed").value(42.0))
+            .andExpect(jsonPath("$.items[1].customPuzzle.ncols").doesNotExist())
             .andReturn()
             .getResponse()
             .getContentAsString();
@@ -221,7 +224,7 @@ class SessionCartTest extends ApiTestBase {
         .perform(
             put("/api/cart/items")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(CUSTOM.replace("WALNUT", "GOLD")))
+                .content(CUSTOM.replace("BIRCH_PLY_COLORED", "WALNUT")))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.error").value("unknown_material"));
     assertThat(browser.cookie(TestBrowser.SESSION)).isNull();
