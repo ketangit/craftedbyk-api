@@ -32,7 +32,7 @@ class ShopApiTest extends ApiTestBase {
     new TestBrowser(context)
         .perform(get("/api/products"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$", hasSize(3)))
+        .andExpect(jsonPath("$", hasSize(4)))
         .andExpect(jsonPath("$[0].name").value("Dragon Classic"))
         .andExpect(jsonPath("$[0].priceCents").value(greaterThan(0)))
         .andExpect(jsonPath("$[*].material", everyItem(is("BIRCH_PLY_COLORED"))))
@@ -41,30 +41,45 @@ class ShopApiTest extends ApiTestBase {
         .andExpect(header().doesNotExist("Set-Cookie"));
   }
 
-  /** Each catalog product is a preset at a fixed difficulty, at the preset price (colored). */
+  /**
+   * Each catalog product is a preset at a fixed difficulty, at the preset price (colored). The raw
+   * generator columns of the product agree with the preset.
+   */
   @ParameterizedTest
   @CsvSource({
-    "1, SQUARE_LARGE, HARD, 240, 240",
-    "2, RECTANGLE_LARGE, EASY, 290, 240",
-    "4, SQUARE_SMALL, EXPERT, 142, 142"
+    "1, SQUARE_LARGE, HARD, 240, 240, 1",
+    "2, RECTANGLE_LARGE, EASY, 290, 240, 1",
+    "4, SQUARE_SMALL, EXPERT, 142, 142, 1",
+    "5, COASTER, EXPERT, 120, 120, 2"
   })
   void catalogProductsArePresets(
-      long id, PuzzlePreset preset, Difficulty difficulty, double width, double height)
+      long id,
+      PuzzlePreset preset,
+      Difficulty difficulty,
+      double width,
+      double height,
+      int unitsPerItem)
       throws Exception {
-    PuzzleSpec expected = preset.spec(difficulty, 0, false);
-    PuzzleSpec actual = products.findById(id).orElseThrow().toSpec();
-    assertThat(actual.ncols).isEqualTo(expected.ncols);
-    assertThat(actual.nrows).isEqualTo(expected.nrows);
-    assertThat(actual.tileRadius).isEqualTo(expected.tileRadius);
-    assertThat(actual.frame).isEqualTo(expected.frame);
-    assertThat(actual.frameCorner).isEqualTo(expected.frameCorner);
-    assertThat(actual.minPieceSize).isEqualTo(expected.minPieceSize);
-    assertThat(actual.maxPieceSize).isEqualTo(expected.maxPieceSize);
+    Product product = products.findById(id).orElseThrow();
+    assertThat(product.preset()).isEqualTo(preset);
+    assertThat(product.getDifficulty()).isEqualTo(difficulty);
+    PuzzleSpec expected = preset.spec(difficulty, product.getSeed(), false);
+    assertThat(product.toSpec()).usingRecursiveComparison().isEqualTo(expected);
+    assertThat(product.getNcols()).isEqualTo(expected.ncols);
+    assertThat(product.getNrows()).isEqualTo(expected.nrows);
+    assertThat(product.getTileRadius()).isEqualTo(expected.tileRadius);
+    assertThat(product.getFrame()).isEqualTo(expected.frame);
+    assertThat(product.getFrameCorner()).isEqualTo(expected.frameCorner);
+    assertThat(product.getMinPieceSize()).isEqualTo(expected.minPieceSize);
+    assertThat(product.getMaxPieceSize()).isEqualTo(expected.maxPieceSize);
+    assertThat(product.getShape()).isEqualTo(expected.shape.name());
     new TestBrowser(context)
         .perform(get("/api/products/" + id))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.widthMm").value(width))
         .andExpect(jsonPath("$.heightMm").value(height))
+        .andExpect(jsonPath("$.unitsPerItem").value(unitsPerItem))
+        .andExpect(jsonPath("$.refId").isString())
         .andExpect(
             jsonPath("$.priceCents")
                 .value(

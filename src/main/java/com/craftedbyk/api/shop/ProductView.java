@@ -15,4 +15,5 @@ public record ProductView(
     double widthMm,
     double heightMm,
     int pieceCount,
+    int unitsPerItem,
     String refId) {}

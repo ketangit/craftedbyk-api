@@ -1,8 +1,10 @@
 package com.craftedbyk.api.session;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -13,6 +15,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.craftedbyk.api.ApiTestBase;
 import com.craftedbyk.api.TestBrowser;
+import com.craftedbyk.api.cart.CartService;
+import com.craftedbyk.api.puzzle.ref.RefIds;
+import com.jayway.jsonpath.JsonPath;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -60,7 +65,7 @@ class SessionCartTest extends ApiTestBase {
                 put("/api/cart/items").contentType(MediaType.APPLICATION_JSON).content(PRODUCT_1))
             .andExpect(status().isOk())
             .andExpect(header().string("Cache-Control", "private, no-store"))
-            .andExpect(jsonPath("$.items", hasSize(1)))
+            .andExpect(jsonPath("$.items", hasSize(2))) // one line for each unit
             .andExpect(jsonPath("$.itemCount").value(2))
             .andExpect(jsonPath("$.subtotalCents").value(7000))
             .andReturn()
@@ -77,7 +82,7 @@ class SessionCartTest extends ApiTestBase {
         .perform(put("/api/cart/items").contentType(MediaType.APPLICATION_JSON).content(CUSTOM))
         .andExpect(status().isOk())
         .andExpect(header().doesNotExist("Set-Cookie"))
-        .andExpect(jsonPath("$.items", hasSize(2)));
+        .andExpect(jsonPath("$.items", hasSize(3)));
   }
 
   @Test
@@ -161,13 +166,14 @@ class SessionCartTest extends ApiTestBase {
     String body =
         browser
             .perform(put("/api/cart/items").contentType(MediaType.APPLICATION_JSON).content(CUSTOM))
-            .andExpect(jsonPath("$.items[1].kind").value("custom"))
-            .andExpect(jsonPath("$.items[1].pieceCount").value(greaterThan(0)))
-            .andExpect(jsonPath("$.items[1].unitPriceCents").value(1800))
-            .andExpect(jsonPath("$.items[1].unitsPerItem").value(1))
-            .andExpect(jsonPath("$.items[1].customPuzzle.shape").value("SQUARE"))
-            .andExpect(jsonPath("$.items[1].customPuzzle.seed").value(42.0))
-            .andExpect(jsonPath("$.items[1].customPuzzle.ncols").doesNotExist())
+            .andExpect(jsonPath("$.items[2].kind").value("custom"))
+            .andExpect(jsonPath("$.items[2].pieceCount").value(greaterThan(0)))
+            .andExpect(jsonPath("$.items[2].unitPriceCents").value(1800))
+            .andExpect(jsonPath("$.items[2].unitsPerItem").value(1))
+            .andExpect(jsonPath("$.items[2].customPuzzle.shape").value("SQUARE"))
+            .andExpect(jsonPath("$.items[2].customPuzzle.seed").value(42.0))
+            .andExpect(jsonPath("$.items[2].customPuzzle.ncols").doesNotExist())
+            .andExpect(jsonPath("$.items[2].refId").isString())
             .andReturn()
             .getResponse()
             .getContentAsString();
@@ -184,23 +190,111 @@ class SessionCartTest extends ApiTestBase {
     browser
         .perform(delete("/api/cart/items/" + customKey))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.items", hasSize(1)));
+        .andExpect(jsonPath("$.items", hasSize(2)));
     browser.perform(delete("/api/cart/items/" + customKey)).andExpect(status().isNotFound());
     browser.perform(delete("/api/cart")).andExpect(jsonPath("$.items", hasSize(0)));
   }
 
   @Test
-  void puttingTheSameItemSetsItsQuantity() throws Exception {
+  void puttingTheSameCustomPuzzleSetsItsQuantity() throws Exception {
     TestBrowser browser = browser();
-    browser.perform(
-        put("/api/cart/items").contentType(MediaType.APPLICATION_JSON).content(PRODUCT_1));
+    browser.perform(put("/api/cart/items").contentType(MediaType.APPLICATION_JSON).content(CUSTOM));
     browser
         .perform(
             put("/api/cart/items")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"productId\":1,\"quantity\":5}"))
+                .content(CUSTOM.replace("\"quantity\":1", "\"quantity\":5")))
         .andExpect(jsonPath("$.items", hasSize(1)))
         .andExpect(jsonPath("$.itemCount").value(5));
+  }
+
+  /** PLAN.md section 8.8: each catalog unit is its own line with its own random seed. */
+  @Test
+  void eachCatalogUnitIsAUniquePuzzle() throws Exception {
+    TestBrowser browser = browser();
+    browser.perform(
+        put("/api/cart/items").contentType(MediaType.APPLICATION_JSON).content(PRODUCT_1));
+    String body =
+        browser
+            .perform(
+                put("/api/cart/items")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"productId\":1,\"quantity\":1}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items", hasSize(3)))
+            .andExpect(jsonPath("$.itemCount").value(3))
+            .andExpect(jsonPath("$.subtotalCents").value(10500))
+            .andExpect(jsonPath("$.items[*].kind", everyItem(is("product"))))
+            .andExpect(jsonPath("$.items[*].name", everyItem(is("Dragon Classic"))))
+            .andExpect(jsonPath("$.items[*].quantity", everyItem(is(1))))
+            .andExpect(jsonPath("$.items[*].customPuzzle.shape", everyItem(is("SQUARE"))))
+            .andExpect(jsonPath("$.items[*].customPuzzle.size", everyItem(is("LARGE"))))
+            .andExpect(jsonPath("$.items[*].customPuzzle.difficulty", everyItem(is("HARD"))))
+            .andExpect(jsonPath("$.items[*].customPuzzle.ncols").isEmpty())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    List<Double> seeds = JsonPath.read(body, "$.items[*].customPuzzle.seed");
+    List<String> refIds = JsonPath.read(body, "$.items[*].refId");
+    assertThat(seeds).doesNotHaveDuplicates().allMatch(RefIds::isSeed);
+    assertThat(refIds).doesNotHaveDuplicates().doesNotContainNull();
+
+    String key = JsonPath.read(body, "$.items[0].key");
+    browser
+        .perform(
+            patch("/api/cart/items/" + key)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"quantity\":2}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("quantity_fixed"));
+    browser
+        .perform(
+            patch("/api/cart/items/" + key)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"quantity\":0}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items", hasSize(2)));
+  }
+
+  @Test
+  void twinCoastersAreASetOfTwoWithOneSeed() throws Exception {
+    browser()
+        .perform(
+            put("/api/cart/items")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"productId\":5,\"quantity\":1}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items", hasSize(1)))
+        .andExpect(jsonPath("$.items[0].name").value("Twin Coasters"))
+        .andExpect(jsonPath("$.items[0].unitsPerItem").value(2))
+        .andExpect(jsonPath("$.items[0].unitPriceCents").value(1800))
+        .andExpect(jsonPath("$.items[0].customPuzzle.shape").value("COASTER"))
+        .andExpect(jsonPath("$.items[0].customPuzzle.difficulty").value("EXPERT"));
+  }
+
+  @Test
+  void tooManyCatalogUnitsFillTheCart() throws Exception {
+    TestBrowser browser = browser();
+    browser
+        .perform(
+            put("/api/cart/items")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"productId\":5,\"quantity\":" + (CartService.MAX_LINES + 1) + "}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("cart_full"));
+    browser
+        .perform(
+            put("/api/cart/items")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"productId\":5,\"quantity\":" + CartService.MAX_LINES + "}"))
+        .andExpect(status().isOk());
+    browser
+        .perform(
+            put("/api/cart/items")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"productId\":5,\"quantity\":1}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("cart_full"));
   }
 
   @Test

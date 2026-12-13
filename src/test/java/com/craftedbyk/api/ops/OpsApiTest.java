@@ -445,6 +445,60 @@ class OpsApiTest extends ApiTestBase {
     assertThat(ref.material()).isEqualTo(Material.BIRCH_PLY);
   }
 
+  /** PLAN.md section 8.8: each catalog unit is cut with its own seed and has its own QR code. */
+  @Test
+  void eachCatalogUnitHasItsOwnPuzzleAndRefId() throws Exception {
+    TestBrowser shopper = browser();
+    shopper
+        .perform(
+            put("/api/cart/items")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"productId\":5,\"quantity\":2}"))
+        .andExpect(status().isOk());
+    String placed =
+        shopper
+            .perform(
+                post("/api/orders")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        """
+                        {"customerName":"Ada Lovelace","email":"ada@example.com",
+                         "addressLine":"1 Analytical Way","city":"London","postalCode":"N1 9GU",
+                         "country":"GB"}
+                        """))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String orderRef = JsonPath.read(placed, "$.orderRef");
+    String body =
+        operator
+            .perform(get("/api/ops/orders/" + orderRef))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items", hasSize(2)))
+            .andExpect(jsonPath("$.items[0].name").value("Twin Coasters"))
+            .andExpect(jsonPath("$.items[0].quantity").value(1))
+            .andExpect(jsonPath("$.items[0].unitsPerItem").value(2))
+            .andExpect(jsonPath("$.items[0].params.panelShape").value("CIRCLE"))
+            .andExpect(jsonPath("$.items[1].unitsPerItem").value(2))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String first = JsonPath.read(body, "$.items[0].refId");
+    String second = JsonPath.read(body, "$.items[1].refId");
+    String showcase =
+        JsonPath.read(
+            browser()
+                .perform(get("/api/products/5"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString(),
+            "$.refId");
+    assertThat(first).isNotNull().isNotEqualTo(second).isNotEqualTo(showcase);
+    assertThat(second).isNotNull().isNotEqualTo(showcase);
+    assertThat(refIds.decode(first).orElseThrow().spec().panelShape.name()).isEqualTo("CIRCLE");
+  }
+
   @Test
   void unknownAndMalformedOrderRefsAreNotFound() throws Exception {
     operator

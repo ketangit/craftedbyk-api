@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import java.util.List;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -45,8 +46,8 @@ public class CartController {
       @Valid @RequestBody CartItemRequest body, HttpServletRequest request) {
     SessionContext session = SessionContext.of(request);
     // validate before creating a session, so a bad request leaves no cookie behind
-    CartService.StoredItem item = cart.resolve(body);
-    cart.put(session.getOrCreate(), item);
+    List<CartService.StoredItem> items = cart.resolve(body);
+    cart.put(session.getOrCreate(), items);
     return ok(cart.view(session.current()));
   }
 

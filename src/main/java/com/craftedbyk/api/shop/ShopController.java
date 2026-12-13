@@ -83,6 +83,7 @@ public class ShopController {
         g.widthMm(),
         g.heightMm(),
         g.pieceCount(),
+        p.preset().unitsPerItem(),
         g.refId());
   }
 }
