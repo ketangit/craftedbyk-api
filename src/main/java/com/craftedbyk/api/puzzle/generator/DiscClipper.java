@@ -30,8 +30,22 @@ final class DiscClipper {
     final double sx, sy, ex, ey;
     final double r; // arc radius (arc only)
     final int sweep; // SVG sweep flag (arc only)
+    final int large; // SVG large-arc flag (arc only; 1 only for a long bridge on the disc edge)
+    final double cx, cy; // arc centre (arc only)
+    final boolean bridge; // true for an arc along the disc edge that closes a trimmed piece
 
-    private Seg(boolean isArc, double sx, double sy, double ex, double ey, double r, int sweep) {
+    private Seg(
+        boolean isArc,
+        double sx,
+        double sy,
+        double ex,
+        double ey,
+        double r,
+        int sweep,
+        int large,
+        double cx,
+        double cy,
+        boolean bridge) {
       this.isArc = isArc;
       this.sx = sx;
       this.sy = sy;
@@ -39,14 +53,64 @@ final class DiscClipper {
       this.ey = ey;
       this.r = r;
       this.sweep = sweep;
+      this.large = large;
+      this.cx = cx;
+      this.cy = cy;
+      this.bridge = bridge;
     }
 
     static Seg line(double sx, double sy, double ex, double ey) {
-      return new Seg(false, sx, sy, ex, ey, 0, 0);
+      return new Seg(false, sx, sy, ex, ey, 0, 0, 0, 0, 0, false);
     }
 
-    static Seg arc(double sx, double sy, double ex, double ey, double r, int sweep) {
-      return new Seg(true, sx, sy, ex, ey, r, sweep);
+    static Seg arc(
+        double sx, double sy, double ex, double ey, double r, int sweep, double cx, double cy) {
+      return new Seg(true, sx, sy, ex, ey, r, sweep, 0, cx, cy, false);
+    }
+
+    /** An arc along the disc edge (centre cx, cy) from one trimmed run to the next. */
+    static Seg bridge(
+        double sx,
+        double sy,
+        double ex,
+        double ey,
+        double r,
+        int large,
+        int sweep,
+        double cx,
+        double cy) {
+      return new Seg(true, sx, sy, ex, ey, r, sweep, large, cx, cy, true);
+    }
+
+    /**
+     * Twice the signed area that this segment adds to a closed loop (the shoelace integral of x dy
+     * - y dx along the segment). Exact for lines and circular arcs.
+     */
+    double doubleArea() {
+      if (!isArc) {
+        return sx * ey - ex * sy;
+      }
+      double a0 = StrictMath.atan2(sy - cy, sx - cx);
+      double a1 = StrictMath.atan2(ey - cy, ex - cx);
+      double raw = a1 - a0;
+      while (raw > Math.PI) {
+        raw -= 2 * Math.PI;
+      }
+      while (raw <= -Math.PI) {
+        raw += 2 * Math.PI;
+      }
+      double d = raw;
+      if (large == 1) {
+        if (sweep == 1 && raw <= 0) {
+          d = raw + 2 * Math.PI;
+        } else if (sweep == 0 && raw >= 0) {
+          d = raw - 2 * Math.PI;
+        }
+      }
+      return r * r * d
+          + r
+              * (cx * (StrictMath.sin(a1) - StrictMath.sin(a0))
+                  - cy * (StrictMath.cos(a1) - StrictMath.cos(a0)));
     }
 
     /** SVG path fragment (same format as {@link Arc#svg}). */
@@ -56,7 +120,9 @@ final class DiscClipper {
             + Svg.fmt(r)
             + " "
             + Svg.fmt(r)
-            + " 0 0,"
+            + " 0 "
+            + large
+            + ","
             + sweep
             + " "
             + Svg.fmt(ex)
@@ -200,7 +266,7 @@ final class DiscClipper {
       return;
     }
     if (d + r <= R) {
-      out.add(Seg.arc(a.spx(), a.spy(), a.epx(), a.epy(), r, a.sign()));
+      out.add(Seg.arc(a.spx(), a.spy(), a.epx(), a.epy(), r, a.sign(), cx, cy));
       return;
     }
     // Circle-circle intersection of the arc's circle with the disc boundary.
@@ -258,7 +324,7 @@ final class DiscClipper {
           x1 = cx + r * StrictMath.cos(an);
           y1 = cy + r * StrictMath.sin(an);
         }
-        out.add(Seg.arc(x0, y0, x1, y1, r, a.sign()));
+        out.add(Seg.arc(x0, y0, x1, y1, r, a.sign(), cx, cy));
       }
     }
   }

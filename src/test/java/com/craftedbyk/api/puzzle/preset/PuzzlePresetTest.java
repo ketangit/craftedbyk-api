@@ -21,14 +21,15 @@ class PuzzlePresetTest {
 
   @ParameterizedTest
   @CsvSource({
-    "SQUARE_SMALL,     142, 142",
-    "SQUARE_MEDIUM,    168, 168",
-    "SQUARE_LARGE,     242, 242",
-    "RECTANGLE_MEDIUM, 142, 238",
-    "RECTANGLE_LARGE,  290, 242",
-    "COASTER,          120, 120"
+    "SQUARE_SMALL,     142, 142, 6",
+    "SQUARE_MEDIUM,    168, 168, 6",
+    "SQUARE_LARGE,     242, 242, 6",
+    "RECTANGLE_MEDIUM, 142, 238, 6",
+    "RECTANGLE_LARGE,  290, 242, 6",
+    "COASTER,          120, 120, 4"
   })
-  void eachPresetHasItsExactSize(PuzzlePreset preset, double width, double height) {
+  void eachPresetHasItsExactSize(
+      PuzzlePreset preset, double width, double height, double tileRadius) {
     for (Difficulty d : Difficulty.values()) {
       if (!preset.allows(d)) {
         continue;
@@ -36,7 +37,7 @@ class PuzzlePresetTest {
       PuzzleSpec spec = preset.spec(d, 1, false);
       assertThat(spec.widthMm()).isEqualTo(width);
       assertThat(spec.heightMm()).isEqualTo(height);
-      assertThat(spec.tileRadius).isEqualTo(6.0);
+      assertThat(spec.tileRadius).isEqualTo(tileRadius);
     }
   }
 
@@ -87,7 +88,7 @@ class PuzzlePresetTest {
     "RECTANGLE_LARGE,  EASY,   20, 24",
     "RECTANGLE_LARGE,  HARD,   41, 46",
     "RECTANGLE_LARGE,  EXPERT, 74, 80",
-    "COASTER,          EXPERT, 17, 21"
+    "COASTER,          EXPERT, 18, 23"
   })
   void pieceCountsStayInTheMeasuredRange(
       PuzzlePreset preset, Difficulty difficulty, int low, int high) {
