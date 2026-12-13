@@ -7,7 +7,7 @@ This repository contains the API for `https://craftedbyk.com/api/*` and the gate
 - Spring Boot 4.2, Java 25, Maven. Package `com.craftedbyk.api`. Maven coordinates `com.craftedbyk:craftedbyk-api`.
 - The API runs on private Cloud Run (`us-east4`, project `craftedbyk-prod`). Only the gateway Worker can call it. Clients use only `https://craftedbyk.com/api/*`.
 - `gateway/` contains the Cloudflare Worker `craftedbyk-api-gateway`: TypeScript 7 (`strict`), `@cloudflare/workers-types`, Web Crypto and `fetch` only. It does not use Node.js APIs or `nodejs_compat`. Tests use Vitest.
-- Data: H2 in memory, in PostgreSQL mode. Flyway migrations `V1__init.sql` (schema), `V2__catalog.sql` (catalog) , `V3__plywood_presets.sql` (plywood materials, catalog on presets, `order_items.units_per_item`) and `V4__preset_tiles_5mm_border.sql` (catalog on the 5 mm border presets). Hibernate only validates the schema.
+- Data: H2 in memory, in PostgreSQL mode. Flyway migrations `V1__init.sql` (schema), `V2__catalog.sql` (catalog), `V3__plywood_presets.sql` (plywood materials, catalog on presets, `order_items.units_per_item`) and `V4__preset_tiles_5mm_border.sql` (catalog on the 5 mm border presets). Hibernate only validates the schema.
 - Checkout is a mock. A new order has the status `PENDING_PAYMENT`.
 
 ## Commands
